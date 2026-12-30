@@ -266,3 +266,36 @@ it("excludes explicit cash identities and profiles without dropping cash-named E
  const rows=[activity("CASH.TO"),{...activity("cash"),id:"cash-placeholder",assetId:"$CASH-CAD"}];
  const x=await mockLoad(rows);assert.deepEqual(x.loaded.txns.map(t=>t.symbol),["CASH.TO"]);
 });
+
+probe("C01","keeps a source-redated fractional sale after its timed return of capital",()=>{
+ const split=txn("2026-05-04","SPLIT",null,.95,{timestamp:"2026-05-04T15:00:00Z"});
+ const roc=txn("2026-05-04","DIVIDEND",null,50,{subtype:"RETURN_OF_CAPITAL",timestamp:"2026-05-04T15:00:01Z"});
+ const sale=txn("2026-05-19","SELL",.5,40,{timestamp:"2026-05-19T15:00:02Z"});
+ const f=facts();f.transactions[sale.id]={fingerprint:fingerprint(sale),settlementDate:"2026-05-04",evidence:"Synthetic corporate-action statement"};
+ const r=calculateTax(input([txn("2025-01-01","BUY",10,1000),split,roc,sale]),f);
+ assert.equal(r.dispositions[0].date,"2026-05-04");assert.equal(r.dispositions[0].acb.toString(),"50");
+ assert.equal(r.dispositions[0].gainBeforeRules.toString(),"-10");assert.equal(r.positions[0].acb.toString(),"900");
+});
+probe("C02","keeps a date-only return of capital before a lone timed sale",()=>{
+ const r=calculateTax(input([txn("2025-01-01","BUY",10,1000),txn("2026-06-01","DIVIDEND",null,100,{subtype:"RETURN_OF_CAPITAL"}),txn("2026-06-01","SELL",1,150,{timestamp:"2026-06-01T15:00:00Z"})]),facts());
+ assert.equal(r.dispositions[0].acb.toString(),"90");assert.equal(r.dispositions[0].gainBeforeRules.toString(),"60");
+});
+probe("C03","includes a timed return of capital in mixed purchase and sale chronology",()=>{
+ const r=calculateTax(input([txn("2025-01-01","BUY",100,1000),txn("2026-06-01","DIVIDEND",null,200,{subtype:"RETURN_OF_CAPITAL",timestamp:"2026-06-01T08:00:00Z"}),txn("2026-06-01","SELL",50,1000,{timestamp:"2026-06-01T10:00:00Z"}),txn("2026-06-01","BUY",50,1000,{timestamp:"2026-06-01T12:00:00Z"})]),facts());
+ assert.equal(r.dispositions[0].acb.toString(),"400");assert.equal(r.dispositions[0].gainBeforeRules.toString(),"600");
+ assert.equal(r.positions[0].acb.toString(),"1400");
+});
+probe("C04","respects an explicitly later timed return of capital",()=>{
+ const r=calculateTax(input([txn("2025-01-01","BUY",100,1000),txn("2026-06-01","SELL",50,1000,{timestamp:"2026-06-01T08:00:00Z"}),txn("2026-06-01","DIVIDEND",null,200,{subtype:"RETURN_OF_CAPITAL",timestamp:"2026-06-01T10:00:00Z"}),txn("2026-06-01","BUY",50,1000,{timestamp:"2026-06-01T12:00:00Z"})]),facts());
+ assert.equal(r.dispositions[0].acb.toString(),"500");assert.equal(r.positions[0].acb.toString(),"1300");
+});
+probe("C05","applies an untimed notional distribution before a timed sale",()=>{
+ const r=calculateTax(input([txn("2025-01-01","BUY",10,1000),txn("2026-06-01","ADJUSTMENT",null,200,{subtype:"NOTIONAL_DISTRIBUTION"}),txn("2026-06-01","SELL",1,150,{timestamp:"2026-06-01T15:00:00Z"})]),facts());
+ assert.equal(r.dispositions[0].acb.toString(),"120");assert.equal(r.dispositions[0].gainBeforeRules.toString(),"30");
+});
+
+probe("C06","blocks unresolved distribution order on a mixed purchase and sale day",()=>{
+ const r=calculateTax(input([txn("2025-01-01","BUY",100,1000),txn("2026-06-01","DIVIDEND",null,200,{subtype:"RETURN_OF_CAPITAL"}),txn("2026-06-01","SELL",50,1000,{timestamp:"2026-06-01T08:00:00Z"}),txn("2026-06-01","BUY",50,1000,{timestamp:"2026-06-01T12:00:00Z"})]),facts());
+ assert.ok(r.warnings.some(w=>w.code==="distribution-order" && w.level==="error"));
+ assert.equal(r.dispositions[0].incomplete,true);
+});

@@ -4,7 +4,7 @@ Use --action check (default) for a read-only preflight. No transaction writes.
 """
 import ipaddress
 import argparse,base64,datetime,hashlib,json,os,pathlib,stat,sys,urllib.request,urllib.parse,zipfile
-ADDON='canadian-acb-addon';VERSION='0.3.0-ac.4';SHA='8675cf504a601cf403d50445a96c18a3cba799e5e4f36a7d5c24b7dc692d9e18'
+ADDON='canadian-acb-addon';VERSION='0.3.0-ac.5';SHA='3eaa919a105317a7590fe68a408b67b419fa34ce3a4481fdf375d7e17eb8b65f'
 KEYS=['config','tax-facts-v1','tax-facts-previous','settings-before-change','settings-change-pending']
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None

@@ -239,7 +239,10 @@ export function calculate(input: EngineInput): EngineResult {
     pairTransfers(transfers, out, seqOf);
     pairConversions(conversions, out, seqOf);
     slipEvents(out);
-    return sortEvents(out);
+    return sortEvents(out, ev => {
+      warn("error", "distribution-order", `${ev.txn.symbol}: confirm the order of the return of capital or notional distribution and purchases/sales on ${ev.date} before using these gains.`, ev.txn);
+      incompletePools.add(ev.account.owner + "\u0000" + ev.key);
+    });
   }
 
   /** Slips act before that day's trades, and reinvested amounts before returns of capital. */
@@ -998,19 +1001,27 @@ const fmt = (value: Dec) => value.toDecimalPlaces(4).toString();
 
 /**
  * Within a day: splits, then transfers, purchases and distributions, then sales.
- * When every trade of a security that day has its own clock time, use the clock.
+ * Use the clock only when every trade and cost distribution in that group has
+ * its own clock time. Otherwise retain the date-only distribution-before-sale
+ * convention; promoting a timed sale alone would skip a return of capital.
  */
-function sortEvents(events: Ev[]): Ev[] {
+function sortEvents(events: Ev[], uncertain: (ev: Ev) => void): Ev[] {
   const groups = new Map<string, Ev[]>();
   for (const ev of events) {
-    if (ev.kind !== "acquire" && ev.kind !== "sell") continue;
+    if (ev.kind !== "acquire" && ev.kind !== "sell" && ev.kind !== "roc" && ev.kind !== "notional") continue;
     const id = `${ev.key}\u0000${ev.date}`;
     groups.set(id, [...(groups.get(id) ?? []), ev]);
   }
   for (const group of groups.values()) {
     const times = group.map((e) => e.txn.timestamp);
     const timed = times.every((t) => /T/.test(t) && !/T00:00:00(\.0+)?(Z|\+00:00)?$/.test(t));
-    if (timed && new Set(times).size === times.length) for (const e of group) e.rank = ORDER.acquire;
+    const ordered = timed && new Set(times).size === times.length;
+    if (ordered) for (const e of group) e.rank = ORDER.acquire;
+    else for (const owner of new Set(group.map(e => e.account.owner))) {
+      const own = group.filter(e => e.account.owner === owner);
+      const distribution = own.find(e => e.kind === "roc" || e.kind === "notional");
+      if (distribution && own.some(e => e.kind === "acquire") && own.some(e => e.kind === "sell")) uncertain(distribution);
+    }
   }
   // `seq` follows the timestamps.
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank || a.seq - b.seq);

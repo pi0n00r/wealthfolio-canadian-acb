@@ -170,3 +170,7 @@ Primary rule references checked 2026-12-30:
 Authenticated deployment-helper requests require HTTPS except for literal loopback trial addresses. Owner changes that orphan person-total T3 or foreign-property records are blocked until those references are explicitly resolved.
 
 Display privacy: the add-on opens with amounts hidden and has its own Show amounts / Hide amounts control. Wealthfolio 3.14.1 does not bridge its host privacy preference into the isolated add-on frame. The control persists across add-on tabs for the current visit and resets to hidden on entry/reload. It masks displayed figures, generated notes and stored evidence fields; exported files still contain full values. No core patch or new storage key is required.
+
+### Same-day cost distributions
+
+Returns of capital and notional distributions participate in clock ordering with purchases and sales when all have distinct times. Otherwise the date-only convention puts cost distributions before sales. A mixed purchase/sale day with an unsequenced cost distribution blocks tax qualification until the source order is known.

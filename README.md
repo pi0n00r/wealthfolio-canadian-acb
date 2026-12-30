@@ -41,7 +41,7 @@ Return of capital, reinvested (notional) distributions, DRIPs, splits, transfers
 
 Qualified host: Wealthfolio web 3.14.1. Other versions and desktop hosts require a separate compatibility check.
 
-1. Use the exact `canadian-acb-addon-0.3.0-ac.4.zip` and checksum supplied with this candidate. Do not substitute an upstream ZIP. Do not unzip it. Rebuild with `npm ci && npm test && npm run type-check && npm run bundle`.
+1. Use the exact `canadian-acb-addon-0.3.0-ac.5.zip` and checksum supplied with this candidate. Do not substitute an upstream ZIP. Do not unzip it. Rebuild with `npm ci && npm test && npm run type-check && npm run bundle`.
 2. In Wealthfolio open **Settings > Add-ons > Install from File** and choose the ZIP.
 3. Tick `www.bankofcanada.ca` under **Network hosts** (it starts unticked; without it, Wealthfolio's own rates are used). Install, then open **Canadian Tax** in the sidebar.
 4. In **Setup**, say who owns each account, whether it is taxable, who is married to whom, and which listings are the same security (for example DLR and DLR.U).
