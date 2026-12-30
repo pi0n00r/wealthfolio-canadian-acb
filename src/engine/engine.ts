@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { isAcquisition } from "./activity";
 import { addDays, approximateSettlement, daysBetween, yearOf } from "./dates";
 import type {
   AuditEntry,
@@ -123,6 +124,7 @@ export function calculate(input: EngineInput): EngineResult {
   }
 
   let poolsRef = new Map<string, Pool>();
+  const incompletePools = new Set<string>();
   const deniedSales: { key: string; owner: string; date: string; units: Dec }[] = [];
   const events = toEvents();
   const priorAcquisitions: Ev[] = (input.priorAcquisitions??[]).flatMap((txn,seq)=>{
@@ -175,7 +177,15 @@ export function calculate(input: EngineInput): EngineResult {
       }
       const account = accounts.get(txn.accountId)!;
       const base = { txn, account, key: toKey(txn.assetId), date: txn.date, seq };
-      const quantity = abs(txn.quantity) ?? ZERO;
+      const parsedQuantity = abs(txn.quantity);
+      if ((type === "SELL" || isAcquisition(txn)) && (!parsedQuantity || parsedQuantity.isZero())) {
+        warn("error", "missing-quantity", txn.symbol + ": " + type + " on " + txn.date + " has no positive, valid quantity. Resolve the source before calculating tax.", txn);
+        incompletePools.add(account.owner + "\u0000" + base.key);
+        const spouse = spouseOf.get(account.owner);
+        if (spouse) incompletePools.add(spouse + "\u0000" + base.key);
+        return;
+      }
+      const quantity = parsedQuantity ?? ZERO;
       const price = abs(txn.unitPrice);
       const amount = abs(txn.amount);
       const charges = (abs(txn.fee) ?? ZERO).plus(abs(txn.tax) ?? ZERO);
@@ -229,7 +239,10 @@ export function calculate(input: EngineInput): EngineResult {
     pairTransfers(transfers, out, seqOf);
     pairConversions(conversions, out, seqOf);
     slipEvents(out);
-    return sortEvents(out);
+    return sortEvents(out, ev => {
+      warn("error", "distribution-order", `${ev.txn.symbol}: confirm the order of the return of capital or notional distribution and purchases/sales on ${ev.date} before using these gains.`, ev.txn);
+      incompletePools.add(ev.account.owner + "\u0000" + ev.key);
+    });
   }
 
   /** Slips act before that day's trades, and reinvested amounts before returns of capital. */
@@ -263,6 +276,8 @@ export function calculate(input: EngineInput): EngineResult {
       const year = slip.date.slice(0, 4);
       const about = { symbol: slip.symbol, date: slip.date };
       const add = (code: string, text: string) => warnings.push({ level: "error", code, text, ...about });
+      if (slip.basis === "total" && ![...accounts.values()].some(a=>a.treatment==="taxable" && a.owner===slip.owner))
+        add("slip-owner", "This person-total T3 entry references an owner without a taxable account. Resolve ownership before calculating tax.");
       // Brokers book a year's reinvested distribution as late as the next winter.
       const from = `${year}-04-01`;
       const to = `${Number(year) + 1}-03-31`;
@@ -414,10 +429,12 @@ export function calculate(input: EngineInput): EngineResult {
     const held = new Map<string, Dec>();
     const id = (account: string, asset: string) => `${account}\u0000${asset}`;
     const history = new Map<string, { date: string; units: Dec }[]>();
+    const negativeByKey = new Map<string, { date: string; units: Dec }>();
     const set = (account: string, asset: string, date: string, value: Dec) => {
       const key = id(account, asset);
       const snapped = value.abs().lt(EPS) ? ZERO : value;
       held.set(key, snapped);
+      if (snapped.lt(EPS.neg()) && !negativeByKey.has(key)) negativeByKey.set(key, { date, units: snapped });
       const list = history.get(key) ?? [];
       const last = list.at(-1);
       if (last?.date === date) last.units = snapped;
@@ -468,10 +485,10 @@ export function calculate(input: EngineInput): EngineResult {
       return value;
     };
     const symbolOf = new Map(events.map((e) => [e.txn.assetId, e.txn]));
-    for (const [key, list] of history) {
+    for (const key of history.keys()) {
       const [accountId, assetId] = key.split("\u0000") as [string, string];
       const account = accounts.get(accountId)!;
-      const negative = list.find((row) => row.units.lt(EPS.neg()));
+      const negative = negativeByKey.get(key);
       if (negative) {
         const symbol = symbolOf.get(assetId)?.symbol ?? assetId;
         warn(
@@ -504,7 +521,7 @@ export function calculate(input: EngineInput): EngineResult {
       const id = `${owner}\u0000${key}`;
       let pool = pools.get(id);
       if (!pool) {
-        pool = { owner, key, units: ZERO, cost: ZERO, incomplete: false, yearAcquired: null, symbols: new Set(), name: txn.name || txn.symbol, pending: ZERO };
+        pool = { owner, key, units: ZERO, cost: ZERO, incomplete: incompletePools.has(id), yearAcquired: null, symbols: new Set(), name: txn.name || txn.symbol, pending: ZERO };
         pools.set(id, pool);
       }
       pool.symbols.add(txn.symbol);
@@ -563,7 +580,9 @@ export function calculate(input: EngineInput): EngineResult {
         });
       }
     };
-    const done = new Set<Ev>();
+    // Relieve each fill at its chronological point; judge the order's loss
+    // together only when its final fill is reached.
+    const saleGroups = new Map<Sell, { run: Sell[]; rows: ReturnType<typeof saleRow>[] }>();
     const known = new Map<Pool, string>();
     let costSequence = 0;
     /** Preserve each atomic event, so an intraday foreign-property peak is visible. */
@@ -583,7 +602,6 @@ export function calculate(input: EngineInput): EngineResult {
         closeDay(day);
         day = date;
       }
-      if (done.has(ev)) return;
       const before = snapshot();
       try {
       if (ev.kind === "split") {
@@ -609,8 +627,11 @@ export function calculate(input: EngineInput): EngineResult {
 
       switch (ev.kind) {
         case "opening": {
+          const hadUnits = pool.units.gt(EPS);
+          const previousYear = pool.yearAcquired;
           addUnits(pool, ev.units, ev.cost, date);
-          pool.yearAcquired = txn.openingYear === undefined ? null : Math.min(pool.yearAcquired ?? txn.openingYear, txn.openingYear);
+          pool.yearAcquired = txn.openingYear === undefined || (hadUnits && previousYear === null)
+            ? null : hadUnits ? Math.min(previousYear!, txn.openingYear) : txn.openingYear;
           break;
         }
         case "acquire": {
@@ -628,6 +649,10 @@ export function calculate(input: EngineInput): EngineResult {
         }
         case "notional": {
           const amount = toCad(ev.amount, txn, date);
+          if (!amount) {
+            pool.incomplete = true;
+            if (ev.amount === null) warn("error", "missing-distribution-amount", txn.symbol + ": reinvested distribution on " + date + " has no valid amount.", txn);
+          }
           if (pool.units.isZero()) {
             warn("review", "notional-empty", `Reinvested distribution of ${txn.symbol} on ${date} was skipped because none was held that day.`, txn);
           } else if (amount) pool.cost = pool.cost.plus(amount.cad);
@@ -635,7 +660,11 @@ export function calculate(input: EngineInput): EngineResult {
         }
         case "roc": {
           const amount = toCad(ev.amount, txn, date);
-          if (!amount) break;
+          if (!amount) {
+            pool.incomplete = true;
+            if (ev.amount === null) warn("error", "missing-distribution-amount", txn.symbol + ": return of capital on " + date + " has no valid amount.", txn);
+            break;
+          }
           pool.cost = pool.cost.minus(amount.cad);
           if (pool.cost.lt(0)) {
             const excess = pool.cost.neg();
@@ -673,10 +702,13 @@ export function calculate(input: EngineInput): EngineResult {
           settle(pool);
           break;
         case "sell": {
-          if (done.has(ev)) break;
-          const run = sellRun(ev, index);
-          for (const e of run) done.add(e);
-          sell(run, index, pool);
+          let group = saleGroups.get(ev);
+          if (!group) {
+            group = { run: sellRun(ev, index), rows: [] };
+            for (const fill of group.run) saleGroups.set(fill, group);
+          }
+          group.rows.push(saleRow(ev, pool));
+          if (ev === group.run.at(-1)) finishSale(group.run, group.rows, index, pool);
           settle(pool);
           break;
         }
@@ -710,6 +742,9 @@ export function calculate(input: EngineInput): EngineResult {
       for (let i = index + 1; i < events.length; i++) {
         const e = events[i]!;
         if (e.date !== first.date) break;
+        // A cross-security conversion or spouse transfer can change this pool.
+        if (e.kind === "convert" && e.toKey === first.key && e.account.owner === first.account.owner) break;
+        if (e.kind === "spouse" && e.key === first.key && e.to.owner === first.account.owner) break;
         if (e.key !== first.key || e.account.owner !== first.account.owner || e.account.treatment !== "taxable") continue;
         if (e.kind !== "sell") break;
         run.push(e);
@@ -717,8 +752,7 @@ export function calculate(input: EngineInput): EngineResult {
       return run;
     }
 
-    function sell(run: Sell[], index: number, pool: Pool) {
-      const rows = run.map((ev) => {
+    function saleRow(ev: Sell, pool: Pool) {
         const { txn, date } = ev;
         const notes: Note[] = [];
         const yearAcquired = pool.yearAcquired;
@@ -740,8 +774,9 @@ export function calculate(input: EngineInput): EngineResult {
           incomplete: pool.incomplete || short || !proceeds,
           denied: ZERO, lost: ZERO,
         };
-      });
+    }
 
+    function finishSale(run: Sell[], rows: ReturnType<typeof saleRow>[], index: number, pool: Pool) {
       const losses = rows.filter((r) => r.gainBeforeRules.lt(0) && r.rate);
       if (losses.length > 0) {
         const sale = run[0]!;
@@ -758,7 +793,7 @@ export function calculate(input: EngineInput): EngineResult {
           });
           const beforeDenied = snapshot();
           const lost = allocate(denied, sl, sale, index, pool, notes);
-          record(sale, beforeDenied, "superficial-loss-basis-adjustment");
+          record(run.at(-1)!, beforeDenied, "superficial-loss-basis-adjustment");
           for (const r of losses) r.lost = lost.times(r.denied).div(denied);
           if (sl.outside && sl.holders.length > 0) notes.push({ code: "superficial-other-holder", text: "Some of the units still held belong to someone who bought none in the 30 days, so the denied amount may be too high. Check this one by hand." });
           if (sl.shared) notes.push({ code: "superficial-shared", text: "Another superficial sale counts the same purchases, so the denied amount may be too high. Check this one by hand." });
@@ -966,19 +1001,27 @@ const fmt = (value: Dec) => value.toDecimalPlaces(4).toString();
 
 /**
  * Within a day: splits, then transfers, purchases and distributions, then sales.
- * When every trade of a security that day has its own clock time, use the clock.
+ * Use the clock only when every trade and cost distribution in that group has
+ * its own clock time. Otherwise retain the date-only distribution-before-sale
+ * convention; promoting a timed sale alone would skip a return of capital.
  */
-function sortEvents(events: Ev[]): Ev[] {
+function sortEvents(events: Ev[], uncertain: (ev: Ev) => void): Ev[] {
   const groups = new Map<string, Ev[]>();
   for (const ev of events) {
-    if (ev.kind !== "acquire" && ev.kind !== "sell") continue;
+    if (ev.kind !== "acquire" && ev.kind !== "sell" && ev.kind !== "roc" && ev.kind !== "notional") continue;
     const id = `${ev.key}\u0000${ev.date}`;
     groups.set(id, [...(groups.get(id) ?? []), ev]);
   }
   for (const group of groups.values()) {
     const times = group.map((e) => e.txn.timestamp);
-    const timed = times.every((t) => /T/.test(t) && !/T\d\d:00:00(\.0+)?(Z|\+00:00)?$/.test(t));
-    if (timed && new Set(times).size === times.length) for (const e of group) e.rank = ORDER.acquire;
+    const timed = times.every((t) => /T/.test(t) && !/T00:00:00(\.0+)?(Z|\+00:00)?$/.test(t));
+    const ordered = timed && new Set(times).size === times.length;
+    if (ordered) for (const e of group) e.rank = ORDER.acquire;
+    else for (const owner of new Set(group.map(e => e.account.owner))) {
+      const own = group.filter(e => e.account.owner === owner);
+      const distribution = own.find(e => e.kind === "roc" || e.kind === "notional");
+      if (distribution && own.some(e => e.kind === "acquire") && own.some(e => e.kind === "sell")) uncertain(distribution);
+    }
   }
   // `seq` follows the timestamps.
   return events.sort((a, b) => a.date.localeCompare(b.date) || a.rank - b.rank || a.seq - b.seq);

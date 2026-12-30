@@ -1,4 +1,4 @@
-import type Decimal from "decimal.js";
+import Decimal from "decimal.js";
 
 const cad = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" });
 const units = new Intl.NumberFormat("en-CA", { maximumFractionDigits: 4 });
@@ -44,6 +44,9 @@ export function Field({ label, value, onChange, type = "text", placeholder, widt
 /** A typed amount as plain digits, "" when left empty, or null when it is not a number. */
 export function amountOf(text: string): string | null {
   const clean = text.replace(/[$,\s]/g, "").replace(/^\((.+)\)$/, "-$1");
-  return clean === "" ? "" : /^-?(\d+\.?\d*|\.\d+)$/.test(clean) ? clean : null;
+  if (clean === "") return "";
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
+  // Keep ordinary typed precision while normalizing .5 and 1. for stored settings.
+  return /^-?\d+(\.\d+)?$/.test(clean) ? clean : new Decimal(clean).toFixed();
 }
 export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;

@@ -31,3 +31,33 @@ describe("recoverable add-on settings",()=>{
   expect(()=>parseConfig(JSON.stringify({...emptyConfig(),accounts:{A:{owner:"",treatment:"taxable"}}}))).toThrow();
  });
 });
+
+describe("settings failure boundaries",()=>{
+ for(const forward of ["config-write","facts-write","final-write","final-read"]){
+  for(const rollback of ["config","facts"]){
+   it(forward+" followed by rollback "+rollback+" never accepts a mixed pair",async()=>{
+    const oldC=JSON.stringify(emptyConfig()),oldF=JSON.stringify(emptyFacts());
+    const values=new Map([[CONFIG_KEY,oldC],[FACTS_KEY,oldF]]);
+    let forwardFailed=false,rollbackFailed=false,cleared=false;
+    const api={
+     get:async(k:string)=>{
+      if(forward==="final-read" && cleared && k==="settings-change-pending" && !forwardFailed){forwardFailed=true;throw Error("injected read");}
+      return values.get(k)??null;
+     },
+     set:async(k:string,v:string)=>{
+      const fail=forward==="config-write"?k===CONFIG_KEY:forward==="facts-write"?k===FACTS_KEY:forward==="final-write"?k==="settings-change-pending"&&v==="0":false;
+      if(!forwardFailed&&fail){forwardFailed=true;throw Error("injected write");}
+      if(forwardFailed&&!rollbackFailed&&((rollback==="config"&&k===CONFIG_KEY&&v===oldC)||(rollback==="facts"&&k===FACTS_KEY&&v===oldF))){rollbackFailed=true;throw Error("injected rollback");}
+      values.set(k,v);if(k==="settings-change-pending"&&v==="0")cleared=true;
+     }
+    } as AddonContext["api"]["storage"];
+    await expect(changeSettings(api,{config:{...emptyConfig(),confirmed:true},facts:{...emptyFacts(),dateConventions:{A:"trade"}}})).rejects.toThrow("recovery did not finish");
+    expect(values.get("settings-change-pending")).toBe("1");
+    await expect(checkSettings(api)).rejects.toThrow("interrupted");
+    await recoverSettings(api);
+    expect(values.get(CONFIG_KEY)).toBe(oldC);expect(values.get(FACTS_KEY)).toBe(oldF);
+    await expect(checkSettings(api)).resolves.toBeUndefined();
+   });
+  }
+ }
+});

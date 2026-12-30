@@ -1,4 +1,5 @@
-import { Button, Card, CardContent, useBalancePrivacy } from "@wealthfolio/ui";
+import { useBalancePrivacy } from "./privacy";
+import { Button, Card, CardContent } from "@wealthfolio/ui";
 import { useState } from "react";
 import type { Config } from "../config";
 import type { Loaded } from "../data";
@@ -89,7 +90,7 @@ export function SlipsTab({ data, input, result, config, onSave }: {
       </Card>
 
       {notes.length > 0 && (
-        <Card><CardContent className="space-y-2 p-4 text-sm">{notes.map((w) => <p key={w.text} className="text-destructive">{w.text}</p>)}</CardContent></Card>
+        <Card><CardContent className="space-y-2 p-4 text-sm">{notes.map((w) => <p key={w.text} className="text-destructive">{hidden?"Financial details are hidden. Show amounts to read this check.":w.text}</p>)}</CardContent></Card>
       )}
       {slips.length === 0 ? (
         <Card><CardContent className="text-muted-foreground p-6 text-sm">No entries yet.</CardContent></Card>
@@ -107,7 +108,7 @@ export function SlipsTab({ data, input, result, config, onSave }: {
                       s.basis === "unit" ? "per unit, everyone" : `total for ${s.owner}`,
                     ].filter(Boolean).join(" · ")}
                   </p>
-                  {s.evidence && <p className="text-muted-foreground text-xs">{s.evidence}</p>}
+                  {s.evidence && <p className="text-muted-foreground text-xs">{hidden?"Source reference hidden":s.evidence}</p>}
                 </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void store(config.slips.filter((x) => x.id !== s.id))}>Remove</Button>
               </div>

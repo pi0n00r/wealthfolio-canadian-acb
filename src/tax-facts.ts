@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { isAcquisition, activityTag } from "./engine/activity";
 import { daysBetween } from "./engine/dates";
 import { calculate } from "./engine/engine";
 import type { EngineInput, EngineResult, Txn, Warning } from "./engine/types";
@@ -45,7 +46,7 @@ const nonnegative = (s: unknown) => typeof s === "string" && /^\d+(\.\d+)?$/.tes
 export function parseFacts(text: string | null): TaxFacts {
   if (text === null) return emptyFacts();
   const f = JSON.parse(text) as TaxFacts;
-  if (!f || f.version !== 1 || !Array.isArray(f.openings) || !f.transactions || Array.isArray(f.transactions) || !f.dateConventions || Array.isArray(f.dateConventions)) throw new Error("Unsupported or damaged tax settings. Restore a verified backup; existing settings were not replaced.");
+  if (!f || f.version !== 1 || !Array.isArray(f.openings) || !f.transactions || typeof f.transactions !== "object" || Array.isArray(f.transactions) || !f.dateConventions || typeof f.dateConventions !== "object" || Array.isArray(f.dateConventions)) throw new Error("Unsupported or damaged tax settings. Restore a verified backup; existing settings were not replaced.");
   const ids = new Set<string>(), positions = new Set<string>();
   for (const o of f.openings) {
     const key = `${o.accountId}\0${o.assetId}`;
@@ -73,7 +74,7 @@ export function prepareTaxInput(input: EngineInput, facts: TaxFacts): Prepared {
   const seen = new Map<string,string>();
   const sourceSeen = new Map<string,string>();
   const all = new Map(input.txns.map(t=>[t.id,t]));
-  const txns: Txn[] = [], priorAcquisitions: Txn[] = [];
+  const txns: Txn[] = [], priorAcquisitions: Txn[] = [], coveredSplits: Txn[] = [];
   for (const original of input.txns) {
     const identity=fingerprint(original);
     if (seen.has(original.id)) {
@@ -88,17 +89,17 @@ export function prepareTaxInput(input: EngineInput, facts: TaxFacts): Prepared {
     if (fact && fact.fingerprint!==identity) {
       warn("stale-evidence",`Transaction ${t.id} changed since its evidence was reviewed. Recheck the date and tax facts.`,t);t.taxIncomplete=true;
     } else if (fact) {
+      if(fact.pendingReview) {warn("source-review",fact.pendingReview,t);t.taxIncomplete=true;}
       if (fact.duplicateOf) {
         const target=all.get(fact.duplicateOf);
-        if (!target || target.id===t.id || target.accountId!==t.accountId || target.assetId!==t.assetId || facts.transactions[target.id]?.duplicateOf) { warn("invalid-duplicate","Duplicate exclusion does not identify a retained transaction in the same account and security.",t);t.taxIncomplete=true; }
+        if (!target || !target.posted || (facts.transactions[target.id]?.settlementDate ?? target.settlementDate ?? target.date)>input.today || facts.transactions[target.id]?.openingSeed || target.id===t.id || target.accountId!==t.accountId || target.assetId!==t.assetId || facts.transactions[target.id]?.duplicateOf) { warn("invalid-duplicate","Duplicate exclusion does not identify a retained transaction in the same account and security.",t);t.taxIncomplete=true; }
         else {covered.push(t.id);continue;}
       }
       if(fact.openingSeed) {
         const o=facts.openings.find(o=>o.accountId===t.accountId&&o.assetId===t.assetId&&o.throughDate>=t.date);
         if(t.type!=="BUY" || !o) {warn("invalid-opening-seed","A balance seed must be a purchase record covered by an evidenced opening.",t);t.taxIncomplete=true;}
-        else {if(fact.pendingReview)warn("source-review",fact.pendingReview,t);covered.push(t.id);continue;}
+        else {covered.push(t.id);continue;}
       }
-      if(fact.pendingReview) {warn("source-review",fact.pendingReview,t);t.taxIncomplete=true;}
       t.tradeDate=fact.tradeDate??t.tradeDate;
       t.settlementDate=fact.settlementDate??t.settlementDate;
       t.accruedInterest=fact.accruedInterest;t.taxCostCad=fact.taxCostCad;
@@ -134,10 +135,34 @@ export function prepareTaxInput(input: EngineInput, facts: TaxFacts): Prepared {
         const retained=warnings.slice(warningStart).filter(w=>w.code!=="missing-settlement"&&w.code!=="bond-interest-split"&&w.code!=="host-review");
         warnings.splice(warningStart,warnings.length-warningStart,...retained);
       }
-      if(t.type==="BUY" && daysBetween(t.date,opening.throughDate)<=30)priorAcquisitions.push(t);
+      if(t.posted && isAcquisition(t) && daysBetween(t.date,opening.throughDate)<=30)priorAcquisitions.push(t);
+      if(activityTag(t.type)==="SPLIT" && t.posted)coveredSplits.push(t);
       covered.push(t.id);continue;
     }
     txns.push(t);
+  }
+  // Normalize covered acquisitions through their opening without replaying cash
+  // or adding shares already represented by that opening.
+  for (const acquisition of priorAcquisitions) {
+    let units: Decimal;
+    try { units = new Decimal(acquisition.quantity ?? "NaN").abs(); }
+    catch { units = new Decimal(NaN); }
+    if (!units.isFinite() || units.isZero()) {
+      warn("opening-acquisition-quantity", "Covered acquisition history has no valid quantity.", acquisition);
+      continue;
+    }
+    for (const split of coveredSplits) {
+      if (split.accountId!==acquisition.accountId || split.assetId!==acquisition.assetId || split.date<=acquisition.date) continue;
+      // Date-only splits precede acquisitions on the same day, as in the engine.
+      let ratio: Decimal;
+      try {
+        const amount = new Decimal(split.amount ?? "0").abs();
+        ratio = amount.isFinite() && amount.gt(0) ? amount : new Decimal(split.quantity ?? "NaN").abs();
+      } catch { ratio = new Decimal(NaN); }
+      if (!ratio.isFinite() || ratio.lte(0)) {warn("opening-split-ratio", "Covered split history has no valid ratio.", split);continue;}
+      units = units.times(ratio);
+    }
+    acquisition.quantity = units.toString();
   }
   for (const id of Object.keys(facts.transactions)) if (!all.has(id)) warn("orphan-evidence",`Tax evidence references absent transaction ${id}. Check account visibility or the deleted source.`);
   const poolCutoffs=new Map<string,string>();

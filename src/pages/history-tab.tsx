@@ -1,6 +1,7 @@
+import { useBalancePrivacy } from "./privacy";
 import { useState } from "react";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
-import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useBalancePrivacy } from "@wealthfolio/ui";
+import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@wealthfolio/ui";
 import type { AuditEntry } from "../engine/types";
 import { historyCsv } from "../engine/csv";
 import { count, money, Picker } from "./format";

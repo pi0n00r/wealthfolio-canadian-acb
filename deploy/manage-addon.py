@@ -2,8 +2,9 @@
 """Manage only the Canadian ACB add-on through Wealthfolio's official API.
 Use --action check (default) for a read-only preflight. No transaction writes.
 """
+import ipaddress
 import argparse,base64,datetime,hashlib,json,os,pathlib,stat,sys,urllib.request,urllib.parse,zipfile
-ADDON='canadian-acb-addon';VERSION='0.3.0-ac.3';SHA='a9654d3da3d58e58cdabb0eead16a473b2542a948cefc80d8977d7a17aec8071'
+ADDON='canadian-acb-addon';VERSION='0.3.0-ac.5';SHA='b50158ade2f9e108ef06615eae92f7f9825c62027eedc6fc73f41b018962db77'
 KEYS=['config','tax-facts-v1','tax-facts-previous','settings-before-change','settings-change-pending']
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
@@ -32,6 +33,10 @@ def main():
  origin=urllib.parse.urlsplit(args.url)
  if origin.scheme not in ('http','https') or not origin.hostname or origin.username or origin.password or origin.query or origin.fragment or origin.path not in ('','/'):
   raise ValueError('Specify only an exact HTTP(S) origin')
+ if args.cookie_file and origin.scheme=='http':
+  try:loopback=ipaddress.ip_address(origin.hostname).is_loopback
+  except ValueError:loopback=False
+  if not loopback:raise ValueError('Authenticated remote requests require HTTPS; HTTP is limited to literal loopback addresses')
  headers={'Content-Type':'application/json'}
  if args.cookie_file:
   cp=pathlib.Path(args.cookie_file)

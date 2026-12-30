@@ -101,8 +101,12 @@ until source dates, corporate actions, FX and issued slips are reconciled.
 Export settings from Evidence before replacing a configuration. The JSON includes
 private account IDs and evidence; retain it privately with the database backup.
 Restore validates the schema and writes a pre-change journal, then reads both
-settings back. If a save is interrupted, use Restore previous add-on settings on the
-error screen; it restores the verified prior pair. Do not manually clear the
+settings back. If a save is interrupted, refresh the page if needed to reach the
+error screen, then use Restore previous add-on settings; it restores the verified
+prior pair. A damaged settings document can instead be replaced using the complete
+backup importer on that screen; the original damaged bytes are retained in its
+journal. Missing tax-facts documents are rejected. Stale forms must be reloaded
+before reapplying their edit. Do not manually clear the
 pending marker and accept a mixed configuration.
 
 To update, repeat the backup, checksum and ZIP installation steps. Verify saved
@@ -124,7 +128,9 @@ Enter a new trade once through the existing Wealthfolio convention. Open Canadia
 resolve only its new source/date exceptions. Do not force broker cost, workbook
 cost and tax ACB to agree when a documented source error explains a difference.
 Use source-linked private workpapers for unresolved facts and their owner. The
-add-on creates no recurring timer, external messages, filing or payment action.
+open page refreshes investment data every 60 seconds and on focus; this can request
+Bank of Canada rates for the required currencies and tax dates. It creates no
+background schedule, correspondence, tax filing or payment action.
 
 ## Upstream 0.3.0 integration
 
@@ -160,3 +166,11 @@ Only an explicitly confirmed same-security mapping changes pooled ACB.
 Primary rule references checked 2026-12-30:
 - [CRA T1135 questions and answers](https://www.canada.ca/en/revenue-agency/services/tax/international-non-residents/information-been-moved/foreign-reporting/questions-answers-about-form-t1135.html)
 - [CRA special rules for capital gains and T3 box 42](https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/personal-income/line-12700-capital-gains/special-rules-other-transactions.html)
+
+Authenticated deployment-helper requests require HTTPS except for literal loopback trial addresses. Owner changes that orphan person-total T3 or foreign-property records are blocked until those references are explicitly resolved.
+
+Display privacy: the add-on opens with amounts hidden and has its own Show amounts / Hide amounts control. Wealthfolio 3.14.1 does not bridge its host privacy preference into the isolated add-on frame. The control persists across add-on tabs for the current visit and resets to hidden on entry/reload. It masks displayed figures, generated notes and stored evidence fields; exported files still contain full values. No core patch or new storage key is required.
+
+### Same-day cost distributions
+
+Returns of capital and notional distributions participate in clock ordering with purchases and sales when all have distinct times. Otherwise the date-only convention puts cost distributions before sales. A mixed purchase/sale day with an unsequenced cost distribution blocks tax qualification until the source order is known.

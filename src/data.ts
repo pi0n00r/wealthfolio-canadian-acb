@@ -1,6 +1,6 @@
 import type { Account, ActivityDetails, AddonContext } from "@wealthfolio/addon-sdk";
-import { type AssetInfo, CONFIG_KEY, type Config, parseConfig, resolveAccounts } from "./config";
-import { FACTS_KEY, parseFacts, type TaxFacts } from "./tax-facts";
+import { type AssetInfo, CONFIG_KEY, type Config, emptyConfig, parseConfig, resolveAccounts } from "./config";
+import { FACTS_KEY, emptyFacts, parseFacts, prepareTaxInput, type TaxFacts } from "./tax-facts";
 import { addDays, localDay } from "./engine/dates";
 import { findIndexGroups } from "./engine/index-funds";
 import { loadBankOfCanada, type RateTable, rateOn } from "./engine/fx";
@@ -23,7 +23,7 @@ export interface Loaded {
   today: string;
 }
 
-const isCash = (a: ActivityDetails) => !a.assetId || /^(\$?CASH\b|CASH[:-])/i.test(a.assetSymbol ?? "");
+const isCash = (a: ActivityDetails) => !a.assetId || /^\$?CASH[-:][A-Z]{3}$/i.test(a.assetId);
 const paired = (a: ActivityDetails) =>
   !isCash(a) && (a.activityType.startsWith("TRANSFER_") || /^CONVERSION/i.test(a.subtype ?? ""));
 
@@ -77,7 +77,7 @@ function withUnlisted(listed: Account[], activities: ActivityDetails[]): Account
 
 const rateKey = (currency: string, date: string) => `${currency} ${date}`;
 
-export async function loadData(api: Api): Promise<Loaded> {
+export async function loadData(api: Api, config: Config = emptyConfig(), facts: TaxFacts = emptyFacts()): Promise<Loaded> {
   const [listed, activities, settings] = await Promise.all([
     // Ask for archived accounts too, so they can be flagged. The published 3.14 types lack this argument.
     (api.accounts.getAll as (includeArchived?: boolean) => Promise<Account[]>)(true),
@@ -101,7 +101,7 @@ export async function loadData(api: Api): Promise<Loaded> {
       }),
     );
   }
-  const txns = activities.filter((a) => !isCash(a)).map((a) => toTxn(a, timeZone, pairs.get(a.id)));
+  let txns = activities.filter((a) => !isCash(a)).map((a) => toTxn(a, timeZone, pairs.get(a.id)));
 
   // Instrument classification comes from the asset, never from a guessed ticker name.
   const assetIds = [...new Set(txns.map(t=>t.assetId))];
@@ -110,6 +110,7 @@ export async function loadData(api: Api): Promise<Loaded> {
     const asset=await api.assets.getProfile(id);
     kinds.set(id,(asset.instrumentType??asset.kind??"").toUpperCase());
   }));
+  txns = txns.filter(t=>kinds.get(t.assetId)!=="CASH");
   for (const t of txns) t.instrumentType=kinds.get(t.assetId);
   const assets = new Map<string, AssetInfo>();
   const exchanges = new Map(activities.filter((a) => a.exchangeMic).map((a) => [a.assetId, a.exchangeMic!]));
@@ -117,8 +118,15 @@ export async function loadData(api: Api): Promise<Loaded> {
     if (!assets.has(t.assetId)) assets.set(t.assetId, { id: t.assetId, symbol: t.symbol, name: t.name, currency: t.currency, exchange: exchanges.get(t.assetId) });
   }
 
+  // FX follows source-confirmed tax dates, and includes manually entered slips.
+  const base: Loaded = {accounts,txns,assets:[...assets.values()],tables:new Map(),fallback:new Map(),bankProblem:null,today};
+  const prepared = prepareTaxInput(engineInput(base,config),facts).input;
+  const requirements = [
+    ...prepared.txns.map(t=>({currency:t.currency,date:t.date})),
+    ...(prepared.slips??[]).filter(s=>s.date<=today).map(s=>({currency:s.currency,date:s.date})),
+  ];
   const first = new Map<string, string>();
-  for (const t of txns) {
+  for (const t of requirements) {
     if (t.currency !== "CAD" && t.date < (first.get(t.currency) ?? "9999")) first.set(t.currency, t.date);
   }
   const tables = new Map<string, RateTable>();
@@ -137,7 +145,7 @@ export async function loadData(api: Api): Promise<Loaded> {
   );
 
   const missing = new Map<string, { fromCurrency: string; toCurrency: string; date: string }>();
-  for (const t of txns) {
+  for (const t of requirements) {
     if (t.currency === "CAD" || rateOn(tables.get(t.currency) ?? new Map(), t.date)) continue;
     missing.set(rateKey(t.currency, t.date), { fromCurrency: t.currency, toCurrency: "CAD", date: t.date });
   }
