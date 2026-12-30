@@ -3,7 +3,7 @@
 Use --action check (default) for a read-only preflight. No transaction writes.
 """
 import argparse,base64,datetime,hashlib,json,os,pathlib,stat,sys,urllib.request,urllib.parse,zipfile
-ADDON='canadian-acb-addon';VERSION='0.3.0-ac.2';SHA='73751069c404ba3eddc226020854bc362007c967f87cd9d8ccc4d1cfe170f43e'
+ADDON='canadian-acb-addon';VERSION='0.3.0-ac.3';SHA='a9654d3da3d58e58cdabb0eead16a473b2542a948cefc80d8977d7a17aec8071'
 KEYS=['config','tax-facts-v1','tax-facts-previous','settings-before-change','settings-change-pending']
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args,**kwargs):return None
@@ -104,7 +104,7 @@ def main():
    save('rollback-readback.json',json.dumps({'installed':installed(),'activitiesUnchanged':ledger()==before}).encode())
   raise
  save('receipt.json',json.dumps({'action':action,'version':VERSION,'activityCount':len(before),'activitiesUnchanged':True,'installed':current},indent=2).encode())
- print(json.dumps({'action':action,'activityCount':len(before),'activitiesUnchanged':True,'recoverySaved':True,'next':'Open ACB, restore private settings through Evidence if needed, inspect Checks and one known sale/position.'}))
+ print(json.dumps({'action':action,'activityCount':len(before),'activitiesUnchanged':True,'recoverySaved':True,'next':'Open Canadian Tax, restore private settings through Evidence if needed, inspect Checks and one known sale/position.'}))
 if __name__=='__main__':
  try:main()
  except Exception as exc:

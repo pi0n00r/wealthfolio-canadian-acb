@@ -2,6 +2,7 @@ import type { Account, ActivityDetails, AddonContext } from "@wealthfolio/addon-
 import { type AssetInfo, CONFIG_KEY, type Config, parseConfig, resolveAccounts } from "./config";
 import { FACTS_KEY, parseFacts, type TaxFacts } from "./tax-facts";
 import { addDays, localDay } from "./engine/dates";
+import { findIndexGroups } from "./engine/index-funds";
 import { loadBankOfCanada, type RateTable, rateOn } from "./engine/fx";
 import type { Quote } from "./engine/presale";
 import type { EngineInput, Rate, Txn } from "./engine/types";
@@ -111,7 +112,10 @@ export async function loadData(api: Api): Promise<Loaded> {
   }));
   for (const t of txns) t.instrumentType=kinds.get(t.assetId);
   const assets = new Map<string, AssetInfo>();
-  for (const t of txns) if (!assets.has(t.assetId)) assets.set(t.assetId, { id: t.assetId, symbol: t.symbol, name: t.name, currency: t.currency });
+  const exchanges = new Map(activities.filter((a) => a.exchangeMic).map((a) => [a.assetId, a.exchangeMic!]));
+  for (const t of txns) {
+    if (!assets.has(t.assetId)) assets.set(t.assetId, { id: t.assetId, symbol: t.symbol, name: t.name, currency: t.currency, exchange: exchanges.get(t.assetId) });
+  }
 
   const first = new Map<string, string>();
   for (const t of txns) {
@@ -161,7 +165,11 @@ export function engineInput(data: Loaded, config: Config): EngineInput {
       id: a.id, name: a.name, ...settings.get(a.id)!,
       hasTransactions: withRows.has(a.id) || (!a.isArchived && a.trackingMode !== "HOLDINGS"),
     })),
-    txns: data.txns, spouses: config.spouses, sameSecurity: config.sameSecurity, rate, today: data.today,
+    txns: data.txns, spouses: config.spouses, sameSecurity: config.sameSecurity, slips: config.slips, rate, today: data.today,
+    sameIndex: [
+      ...findIndexGroups(data.assets).filter((g) => !config.indexIgnored.includes(g.label)).map((g) => g.ids),
+      ...config.sameIndex,
+    ],
   };
 }
 

@@ -166,6 +166,12 @@ export function prepareTaxInput(input: EngineInput, facts: TaxFacts): Prepared {
 }
 export function calculateTax(input: EngineInput, facts: TaxFacts): EngineResult {
   const p=prepareTaxInput(input,facts), result=calculate(p.input);
+  for (const slip of p.input.slips ?? []) {
+    if (slip.date > p.input.today) continue;
+    if (!slip.evidence?.trim()) result.warnings.push({level:"error",code:"slip-source",symbol:slip.symbol,date:slip.date,text:"This T3 adjustment needs its original slip or issuer source reference."});
+    const group=new Set([slip.assetId,...p.input.sameSecurity.filter(g=>g.includes(slip.assetId)).flat()]);
+    if (p.input.txns.some(t=>group.has(t.assetId) && /^(BUY|SELL)$/.test(t.type) && t.tradeDate && t.settlementDate && t.tradeDate !== t.settlementDate && t.tradeDate <= slip.date && t.settlementDate >= slip.date)) result.warnings.push({level:"error",code:"slip-entitlement-review",symbol:slip.symbol,date:slip.date,text:"A trade spans this distribution date. Confirm entitled units from the issuer and trade evidence before using this T3 adjustment."});
+  }
   const warnings=p.warnings.filter(w=>w.code!=="opening-loss-window" || result.dispositions.some(d=>d.id===w.transactionId && d.gainBeforeRules.lt(0)));
   result.warnings=[...warnings,...result.warnings];
   // Local exceptions affect the owner's related security; missing identity/history

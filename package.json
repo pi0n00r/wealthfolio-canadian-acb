@@ -1,6 +1,6 @@
 {
   "name": "canadian-acb-addon",
-  "version": "0.3.0-ac.2",
+  "version": "0.3.0-ac.3",
   "repository": "github:dnswus/wealthfolio-canadian-acb",
   "description": "Canadian adjusted cost base (ACB), superficial losses and a Schedule 3 sales list for Wealthfolio",
   "type": "module",

@@ -32,8 +32,8 @@ export interface Outcome {
   changed: { sale: Disposition; before: Decimal; after: Decimal }[];
 }
 
-/** `clear`: no recent purchase. `all-or-wait`: only selling part of it is denied. `risk`: selling all is denied too. */
-export type Outlook = "clear" | "all-or-wait" | "risk";
+/** `clear`: no recent purchase. `similar`: only a fund on the same index was bought. `all-or-wait`: only selling part of it is denied. `risk`: selling all is denied too. */
+export type Outlook = "clear" | "similar" | "all-or-wait" | "risk";
 
 export interface Candidate {
   position: Position;
@@ -46,11 +46,20 @@ export interface Candidate {
   elsewhere: Held[];
   /** Accounts that bought it more than once in the last 90 days. */
   habits: { accountName: string; times: number }[];
+  /** Other funds on the same index, which the CRA may treat as the same property. */
+  similar: { recent: Purchase[]; held: Held[] };
   /** From this day any amount can be sold, if nobody buys before then. Null when that is already so. */
   safeToSell: string | null;
 }
 
 export const safeToBuyBack = (sold: string) => addDays(sold, SAFE);
+
+/** Securities that follow the same index as `key`, without `key` itself. */
+export function similarKeys(input: EngineInput, key: string): Set<string> {
+  const toKey = (id: string) => input.sameSecurity.find((g) => g.includes(id))?.[0] ?? id;
+  const keys = (input.sameIndex ?? []).map((g) => g.map(toKey)).filter((g) => g.includes(key)).flat();
+  return new Set(keys.filter((k) => k !== key));
+}
 
 const household = (input: EngineInput, owner: string) =>
   new Set([owner, ...input.spouses.filter((p) => p.includes(owner)).flat()]);
@@ -143,7 +152,14 @@ export function candidates(input: EngineInput, base: EngineResult, quotes: Quote
     const people = household(input, owner);
     const buys = base.purchases.filter((p) => p.key === key && people.has(p.owner)).sort((a, b) => b.date.localeCompare(a.date));
     const recent = buys.filter((p) => p.date >= addDays(input.today, -WINDOW));
-    if (!priced && recent.length === 0) {
+    const alike = similarKeys(input, key);
+    const similar = {
+      recent: base.purchases
+        .filter((p) => alike.has(p.key) && people.has(p.owner) && p.date >= addDays(input.today, -WINDOW))
+        .sort((a, b) => b.date.localeCompare(a.date)),
+      held: base.held.filter((h) => alike.has(h.key) && people.has(h.owner)),
+    };
+    if (!priced && recent.length === 0 && similar.recent.length === 0) {
       unpriced++;
       continue;
     }
@@ -152,14 +168,14 @@ export function candidates(input: EngineInput, base: EngineResult, quotes: Quote
     const test = all ?? trySale(input, base.held, owner, key, null, new Map(own.map((h) => [h.assetId, PENNY])));
     const times = new Map<string, number>();
     for (const p of buys) if (p.date >= addDays(input.today, -90)) times.set(p.accountName, (times.get(p.accountName) ?? 0) + 1);
-    const last = buys[0]?.date;
+    const last = [buys[0]?.date, similar.recent[0]?.date].filter((d) => d !== undefined).sort().at(-1);
     const safe = last ? addDays(last, SAFE) : null;
     list.push({
-      position, all, recent,
-      outlook: recent.length === 0 ? "clear" : test?.denied.gt(0) ? "risk" : "all-or-wait",
+      position, all, recent, similar,
+      outlook: recent.length === 0 ? (similar.recent.length > 0 ? "similar" : "clear") : test?.denied.gt(0) ? "risk" : "all-or-wait",
       elsewhere: base.held.filter((h) => h.key === key && people.has(h.owner) && (h.registered || h.owner !== owner)),
       habits: [...times].filter(([, n]) => n > 1).map(([accountName, n]) => ({ accountName, times: n })),
-      safeToSell: recent.length > 0 && safe && safe > input.today ? safe : null,
+      safeToSell: recent.length + similar.recent.length > 0 && safe && safe > input.today ? safe : null,
     });
   }
   const size = (c: Candidate) => c.all?.gainBeforeRules.toNumber() ?? 0;

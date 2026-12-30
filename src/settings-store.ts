@@ -33,8 +33,8 @@ export const changeSettings=(s:Storage,next:{config?:Config;facts?:TaxFacts}):Pr
   const oldConfig=await s.get(CONFIG_KEY)??JSON.stringify(emptyConfig());
   const oldFacts=await s.get(FACTS_KEY)??JSON.stringify(emptyFacts());
   parseConfig(oldConfig);parseFacts(oldFacts);
-  const config=next.config?JSON.stringify(parseConfig(JSON.stringify(next.config))):oldConfig;
-  const facts=next.facts?JSON.stringify(parseFacts(JSON.stringify(next.facts))):oldFacts;
+  const config=next.config!==undefined?JSON.stringify(parseConfig(JSON.stringify(next.config))):oldConfig;
+  const facts=next.facts!==undefined?JSON.stringify(parseFacts(JSON.stringify(next.facts))):oldFacts;
   await verified(s,JOURNAL,JSON.stringify({version:1,config:oldConfig,facts:oldFacts}));
   await verified(s,PENDING,"1");
   try {

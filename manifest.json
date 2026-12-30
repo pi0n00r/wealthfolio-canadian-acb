@@ -1,8 +1,8 @@
 {
   "id": "canadian-acb-addon",
-  "name": "Canadian ACB",
-  "version": "0.3.0-ac.2",
-  "description": "Canadian pooled ACB with source evidence, non-cash openings, audit history and provisional tax workpapers. Reads existing transactions.",
+  "name": "Canadian Tax Toolkit",
+  "version": "0.3.0-ac.3",
+  "description": "Canadian pooled ACB with source evidence, non-cash openings, audit history, T3 adjustments and provisional tax workpapers. Reads existing transactions.",
   "author": "dnswus",
   "license": "MIT",
   "main": "dist/addon.js",
@@ -20,7 +20,7 @@
         {
           "id": "canadian-acb",
           "route": "canadian-acb",
-          "label": "ACB",
+          "label": "Canadian Tax",
           "icon": "receipt",
           "order": 210
         }

@@ -41,7 +41,7 @@ Without them, history must be reconstructed from original sources, not guessed.
 3. Open Settings / Add-ons / Install from File and select the intact ZIP.
 4. Review the read-only transaction permissions. Its sole optional network host is
    www.bankofcanada.ca for public currency/date queries. No portfolio data is sent.
-5. Open ACB. Restore the prepared private settings once, or confirm account owners
+5. Open Canadian Tax. Restore the prepared private settings once, or confirm account owners
    and tax treatment in Setup. Keep registered accounts visible for loss rules.
 6. Confirm the counts, known dispositions and current positions against the
    private reconciliation receipt before relying on the view. Inspect Checks.
@@ -101,7 +101,7 @@ until source dates, corporate actions, FX and issued slips are reconciled.
 Export settings from Evidence before replacing a configuration. The JSON includes
 private account IDs and evidence; retain it privately with the database backup.
 Restore validates the schema and writes a pre-change journal, then reads both
-settings back. If a save is interrupted, use Restore interrupted settings on the
+settings back. If a save is interrupted, use Restore previous add-on settings on the
 error screen; it restores the verified prior pair. Do not manually clear the
 pending marker and accept a mixed configuration.
 
@@ -120,8 +120,43 @@ bookkeeping and is not the normal add-on rollback procedure.
 
 ## Routine operation
 
-Enter a new trade once through the existing Wealthfolio convention. Open ACB and
+Enter a new trade once through the existing Wealthfolio convention. Open Canadian Tax and
 resolve only its new source/date exceptions. Do not force broker cost, workbook
 cost and tax ACB to agree when a documented source error explains a difference.
 Use source-linked private workpapers for unresolved facts and their owner. The
 add-on creates no recurring timer, external messages, filing or payment action.
+
+## Upstream 0.3.0 integration
+
+This candidate combines upstream commit 88bd695 (T3, T1135 and same-index
+screening) with the audited history and source-fact changes. Existing settings
+migrate in place: the add-on ID, owner mappings and transaction facts are retained,
+while new fields default to empty. Export settings before updating.
+
+T3 entries are supplemental tax adjustments, never host cash transactions.
+Retain the original slip or issuer reference and the effective distribution date.
+Positive box 42 reduces ACB; negative box 42 increases it. Enter reinvested
+distributions only when they are not already recorded in the host. Duplicate,
+late total, missing-source and trade/settlement entitlement checks block the tax
+workpaper export. A future-dated adjustment is excluded at the current cutoff.
+An annual total after a sale cannot silently rewrite that sale's gain: reconstruct
+the actual allocation from issuer evidence before relying on it.
+
+T1135 is a coverage and threshold screen, not a completed form. It now retains
+intraday cost changes so positions bought and sold in one day are visible.
+Untimed same-day buys/sells are a conservative upper bound, as are sums of
+independent maxima for property held outside the host. These cases, missing
+sources, unconfirmed residence and unknown holdings keep the result provisional.
+Currency and exchange listings only suggest residence; confirm the issuer.
+The displayed countries are ranked by peak cost, not the CRA Part A month-end
+ranking. Verify that ranking separately before filing. Foreign cash and other
+property outside investments require separate source coverage; no household
+cash ledger is added here. Thresholds are qualified only for 2015–2026. Recheck
+enacted rules and current CRA instructions for later years.
+
+Same-index groups produce warnings, not automatic identical-property pooling.
+Only an explicitly confirmed same-security mapping changes pooled ACB.
+
+Primary rule references checked 2026-12-30:
+- [CRA T1135 questions and answers](https://www.canada.ca/en/revenue-agency/services/tax/international-non-residents/information-been-moved/foreign-reporting/questions-answers-about-form-t1135.html)
+- [CRA special rules for capital gains and T3 box 42](https://www.canada.ca/en/revenue-agency/services/tax/individuals/topics/about-your-tax-return/tax-return/completing-a-tax-return/personal-income/line-12700-capital-gains/special-rules-other-transactions.html)

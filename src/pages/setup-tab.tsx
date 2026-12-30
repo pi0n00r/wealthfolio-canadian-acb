@@ -2,6 +2,7 @@ import type { Account } from "@wealthfolio/addon-sdk";
 import { Button, Card, CardContent, Checkbox, Input } from "@wealthfolio/ui";
 import { useState } from "react";
 import { type AssetInfo, type Config, groupId, resolveAccounts, suggestGroups } from "../config";
+import { findIndexGroups } from "../engine/index-funds";
 import type { Treatment } from "../engine/types";
 import { Picker } from "./format";
 
@@ -20,6 +21,11 @@ export function SetupTab({ accounts, assets, config, onSave }: {
   // Every likely pair, including those left unticked before, so a choice can be changed.
   const suggestions = suggestGroups(assets, { ...config, dismissed: [] });
   const [accepted, setAccepted] = useState<string[]>([]);
+  const found = findIndexGroups(assets);
+  const [ignored, setIgnored] = useState(config.indexIgnored);
+  const [pairs, setPairs] = useState(config.sameIndex);
+  const [first, setFirst] = useState("");
+  const [second, setSecond] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | string>("idle");
 
   const clean = (name: string) => name.trim() || "Me";
@@ -29,6 +35,7 @@ export function SetupTab({ accounts, assets, config, onSave }: {
     setSpouses([...spouses.filter((p) => !p.includes(owner) && !p.includes(other)), ...(other ? [[owner, other] as [string, string]] : [])]);
   const broken = spouses.filter(([a, b]) => !owners.includes(a) || !owners.includes(b));
   const byId = new Map(assets.map((a) => [a.id, a]));
+  const choices = [{ value: "", label: "Choose" }, ...[...assets].sort((a, b) => a.symbol.localeCompare(b.symbol)).map((a) => ({ value: a.id, label: `${a.symbol} (${a.currency})` }))];
 
   const save = async () => {
     setStatus("saving");
@@ -40,6 +47,8 @@ export function SetupTab({ accounts, assets, config, onSave }: {
         accounts: { ...config.accounts, ...Object.fromEntries(Object.entries(settings).map(([id, s]) => [id, { ...s, owner: clean(s.owner) }])) },
         spouses: spouses.filter(([a, b]) => owners.includes(a) && owners.includes(b)),
         sameSecurity: merge([...saved, ...picked.filter((ids) => accepted.includes(groupId(ids)))]),
+        sameIndex: pairs,
+        indexIgnored: ignored,
         dismissed: picked.map(groupId).filter((id) => !accepted.includes(id)),
       });
     } catch (error) {
@@ -110,6 +119,44 @@ export function SetupTab({ accounts, assets, config, onSave }: {
           </Card>
         </section>
       )}
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">Different funds, same index</h2>
+        <p className="text-muted-foreground text-sm">
+          The CRA may treat two funds that follow the same index as identical property. This is not settled, hedged versions least of all.
+          Ticked groups only give a warning in "Before you sell": cost bases and past sales do not change.
+        </p>
+        <Card>
+          <CardContent className="divide-y p-0">
+            {found.map((g) => (
+              <label key={g.label} className="flex items-start gap-3 p-4 text-sm">
+                <Checkbox
+                  checked={!ignored.includes(g.label)}
+                  onCheckedChange={() => setIgnored(ignored.includes(g.label) ? ignored.filter((x) => x !== g.label) : [...ignored, g.label])}
+                />
+                <span>
+                  <span className="font-medium">{g.ids.map((id) => byId.get(id)?.symbol ?? id).join(", ")}</span>
+                  <span className="text-muted-foreground block text-xs">{g.label}</span>
+                </span>
+              </label>
+            ))}
+            {pairs.map((ids) => (
+              <div key={groupId(ids)} className="flex items-center justify-between gap-3 p-4 text-sm">
+                <span className="font-medium">{ids.map((id) => byId.get(id)?.symbol ?? id).join(", ")}</span>
+                <Button variant="outline" size="sm" onClick={() => setPairs(pairs.filter((p) => p !== ids))}>Remove</Button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-end gap-3 p-4">
+              <Picker label="Fund" value={first} onChange={setFirst} options={choices} />
+              <Picker label="Follows the same index as" value={second} onChange={setSecond} options={choices} />
+              <Button
+                variant="outline" disabled={!first || !second || first === second}
+                onClick={() => { setPairs([...pairs, [first, second]]); setFirst(""); setSecond(""); }}
+              >Add</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </section>
 
       {broken.map(([a, b]) => (
         <p key={`${a}|${b}`} role="alert" className="text-destructive text-sm">

@@ -4,13 +4,14 @@ import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, 
 import Decimal from "decimal.js";
 import { useMemo, useState } from "react";
 import { type Loaded, loadQuotes } from "../data";
-import { type Candidate, type Outcome, type Quotes, candidates, safeToBuyBack, trySale, waiting } from "../engine/presale";
+import { type Candidate, type Outcome, type Quotes, candidates, safeToBuyBack, similarKeys, trySale, waiting } from "../engine/presale";
 import type { EngineInput, EngineResult } from "../engine/types";
 import { count, money } from "./format";
 
 const NONE: Quotes = new Map();
 const LABEL = {
   clear: { text: "Clear today", variant: "secondary" },
+  similar: { text: "Similar fund bought", variant: "outline" },
   "all-or-wait": { text: "Part sale at risk", variant: "outline" },
   risk: { text: "At risk", variant: "destructive" },
 } as const;
@@ -26,6 +27,8 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
 
   const owners = [...new Set(found.list.map((c) => c.position.owner))];
   const open = waiting(result, input.today);
+  const symbolOf = new Map(data.assets.map((a) => [a.id, a.symbol]));
+  const alike = (key: string) => [...similarKeys(input, key)].map((k) => symbolOf.get(k) ?? k).join(", ");
   return (
     <div className="space-y-6">
       <p className="text-muted-foreground text-sm">
@@ -50,6 +53,7 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
                 <p key={d.id} className="p-4 text-sm">
                   <span className="font-medium">{d.symbol}</span>, sold at a loss on {d.date} by {d.owner}. Buying it again in any
                   household account before <span className="font-medium">{safeToBuyBack(d.date)}</span> could deny the loss.
+                  {alike(d.key) && ` The same may go for funds on the same index: ${alike(d.key)}.`}
                 </p>
               ))}
             </CardContent>
@@ -60,6 +64,7 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
         <p className="text-sm">
           If you sell any of these at a loss today, nobody in the household should buy it back before{" "}
           <span className="font-medium">{safeToBuyBack(input.today)}</span>. That includes automatic purchases and reinvested dividends.
+          To be safe, treat a fund on the same index the same way.
         </p>
       )}
       {owners.map((owner) => (
@@ -68,7 +73,7 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
           <Card>
             <CardContent className="divide-y p-0">
               {found.list.filter((c) => c.position.owner === owner).map((c) => (
-                <Item key={c.position.key} c={c} input={input} result={result} quotes={prices} hidden={hidden} />
+                <Item key={c.position.key} c={c} input={input} result={result} quotes={prices} hidden={hidden} symbolOf={symbolOf} />
               ))}
             </CardContent>
           </Card>
@@ -88,8 +93,8 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
   );
 }
 
-function Item({ c, input, result, quotes, hidden }: {
-  c: Candidate; input: EngineInput; result: EngineResult; quotes: Quotes; hidden: boolean;
+function Item({ c, input, result, quotes, hidden, symbolOf }: {
+  c: Candidate; input: EngineInput; result: EngineResult; quotes: Quotes; hidden: boolean; symbolOf: Map<string, string>;
 }) {
   const { position: p, all } = c;
   const [text, setText] = useState("");
@@ -118,11 +123,20 @@ function Item({ c, input, result, quotes, hidden }: {
       </div>
 
       <ul className="list-disc space-y-1" style={{ paddingLeft: "1.1rem" }}>
-        {c.outlook === "clear" && <li>Nobody in the household bought it in the last 30 days.</li>}
+        {(c.outlook === "clear" || c.outlook === "similar") && <li>Nobody in the household bought it in the last 30 days.</li>}
+        {c.similar.recent.map((r, i) => (
+          <li key={`similar-${i}`}>
+            {symbolOf.get(r.assetId)} follows the same index and was bought on {r.date} in {r.accountName}. The CRA may treat the two as
+            identical and deny the loss. The amounts here do not include that.
+          </li>
+        ))}
+        {c.similar.held.length > 0 && (
+          <li>Same index, also held: {[...new Set(c.similar.held.map((h) => `${symbolOf.get(h.assetId)} (${h.accountName})`))].join(", ")}.</li>
+        )}
         {c.recent.map((r, i) => (
           <li key={i}>Bought {count(r.units, hidden)} on {r.date} in {r.accountName}{r.owner !== p.owner && ` by ${r.owner}`}.</li>
         ))}
-        {all && c.outlook !== "clear" && <li>Selling all of it: <Result o={all} hidden={hidden} /></li>}
+        {all && c.outlook !== "clear" && c.outlook !== "similar" && <li>Selling all of it: <Result o={all} hidden={hidden} /></li>}
         {c.outlook === "all-or-wait" && <li>Selling only part of it now can deny some of the loss.</li>}
         {c.safeToSell && <li>Any amount is clear from <span className="font-medium">{c.safeToSell}</span>, if nobody buys more before then.</li>}
         {c.elsewhere.length > 0 && <li>Also held in {[...new Set(c.elsewhere.map((h) => h.accountName))].join(", ")}.</li>}

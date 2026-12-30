@@ -7,7 +7,12 @@
     "accounts": {},
     "spouses": [],
     "sameSecurity": [],
-    "dismissed": []
+    "dismissed": [],
+    "slips": [],
+    "foreign": [],
+    "residence": {},
+    "sameIndex": [],
+    "indexIgnored": []
   },
   "facts": {
     "version": 1,
