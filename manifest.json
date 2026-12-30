@@ -1,0 +1,101 @@
+{
+  "id": "canadian-acb-addon",
+  "name": "Canadian Tax Toolkit",
+  "version": "0.3.0-ac.3",
+  "description": "Canadian pooled ACB with source evidence, non-cash openings, audit history, T3 adjustments and provisional tax workpapers. Reads existing transactions.",
+  "author": "dnswus",
+  "license": "MIT",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.1",
+  "enabled": true,
+  "contributes": {
+    "routes": [
+      {
+        "id": "canadian-acb"
+      }
+    ],
+    "links": {
+      "sidebar": [
+        {
+          "id": "canadian-acb",
+          "route": "canadian-acb",
+          "label": "Canadian Tax",
+          "icon": "receipt",
+          "order": 210
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": [
+        "getAll"
+      ],
+      "purpose": "List your accounts so you can say who owns each one and whether it is taxable"
+    },
+    {
+      "category": "activities",
+      "functions": [
+        "getAll",
+        "getTransferPair"
+      ],
+      "purpose": "Read transactions to calculate adjusted cost base. Nothing is changed"
+    },
+    {
+      "category": "portfolio",
+      "functions": [
+        "getHoldings"
+      ],
+      "purpose": "Read current prices, to show what a sale today would mean"
+    },
+    {
+      "category": "currency",
+      "functions": [
+        "getRatesForDates"
+      ],
+      "purpose": "Fallback exchange rates when the Bank of Canada has none"
+    },
+    {
+      "category": "settings",
+      "functions": [
+        "get"
+      ],
+      "purpose": "Read your time zone, which decides the day a transaction falls on"
+    },
+    {
+      "category": "files",
+      "functions": [
+        "openSaveDialog"
+      ],
+      "purpose": "Save the CSV files you ask for"
+    },
+    {
+      "category": "network",
+      "functions": [
+        "request"
+      ],
+      "purpose": "Download public exchange rates from the Bank of Canada. Only a currency code and dates are sent"
+    },
+    {
+      "category": "assets",
+      "functions": [
+        "getProfile"
+      ],
+      "purpose": "Read instrument classification to separate bonds from shares; no changes"
+    }
+  ],
+  "network": {
+    "allowedHosts": [
+      "www.bankofcanada.ca"
+    ]
+  }
+}

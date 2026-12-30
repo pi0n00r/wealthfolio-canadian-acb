@@ -1,0 +1,23 @@
+{
+  "format": "canadian-acb-settings",
+  "version": 1,
+  "config": {
+    "version": 1,
+    "confirmed": false,
+    "accounts": {},
+    "spouses": [],
+    "sameSecurity": [],
+    "dismissed": [],
+    "slips": [],
+    "foreign": [],
+    "residence": {},
+    "sameIndex": [],
+    "indexIgnored": []
+  },
+  "facts": {
+    "version": 1,
+    "openings": [],
+    "transactions": {},
+    "dateConventions": {}
+  }
+}
