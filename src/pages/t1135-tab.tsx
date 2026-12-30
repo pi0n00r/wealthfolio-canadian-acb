@@ -66,8 +66,8 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
     if (await store({ foreign: [...config.foreign, extra] })) setForm(EMPTY);
   };
 
-  const open = report.unknown.length > 0 && (report.status === "none" || report.status === "close");
-  const headline = open ? "Not known yet: some holdings below still need a country" : {
+  const open = report.incomplete || report.unknown.length > 0 || guesses.length > 0 || domestic.some(h=>!residence(h.key).confirmed) || report.approximate || !report.rulesQualified;
+  const headline = open ? "Provisional estimate: resolve evidence, country and coverage checks before deciding the filing requirement" : {
     none: "Under CAD 100,000, based on what is recorded here",
     close: "Close to CAD 100,000, so check for anything missing",
     simplified: "Over CAD 100,000: Form T1135 is due. Part A (simplified) can be used",
@@ -94,8 +94,9 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
             <Stat label="Highest total cost" value={money(report.maxCost, hidden)} note={report.maxDate ? `from ${report.maxDate}` : ""} />
             <Stat label="Gross income" value={money(report.income, hidden)} />
             <Stat label="Gain or loss on sales" value={money(report.gain, hidden)} />
-            <Stat label="Top countries by cost" value={report.countries.slice(0, 3).map((c) => c.country).join(", ") || "–"} />
+            <Stat label="Countries by peak cost" value={report.countries.slice(0, 3).map((c) => c.country).join(", ") || "–"} />
           </dl>
+          {report.approximate && <p className="text-muted-foreground text-sm">This may be an upper bound: same-day purchases and sales need chronological evidence, and maxima for property held elsewhere may have occurred on different dates.</p>}
           {report.unknown.length > 0 && (
             <p className="text-destructive text-sm">Not counted yet, because the country is not set: {report.unknown.map((u) => u.symbols.join(" / ")).join(", ")}.</p>
           )}
@@ -105,6 +106,7 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
               <Button variant="link" size="sm" onClick={onChecks}>See checks</Button></p>
           )}
           <p className="text-muted-foreground text-xs">
+            This is a preparation view, not a completed T1135. Country rankings use recorded peaks; verify the CRA month-end country ranking separately. Undated external maxima are an upper-bound estimate, not a simultaneous balance. Thresholds are verified only for 2015–2026; later years require a current-rule check.
             This can only see what is in Wealthfolio and what you add below. It misses bank accounts abroad, employer shares held elsewhere, crypto
             held abroad, foreign rental property and loans to non-residents. Canadian shares kept with a foreign broker count too.
           </p>

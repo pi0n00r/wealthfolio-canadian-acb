@@ -1,10 +1,13 @@
 import type { Account, ActivityDetails, AddonContext } from "@wealthfolio/addon-sdk";
 import { type AssetInfo, CONFIG_KEY, type Config, parseConfig, resolveAccounts } from "./config";
+import { FACTS_KEY, parseFacts, type TaxFacts } from "./tax-facts";
 import { addDays, localDay } from "./engine/dates";
 import { findIndexGroups } from "./engine/index-funds";
 import { loadBankOfCanada, type RateTable, rateOn } from "./engine/fx";
 import type { Quote } from "./engine/presale";
 import type { EngineInput, Rate, Txn } from "./engine/types";
+
+import { changeSettings, checkSettings } from "./settings-store";
 
 type Api = AddonContext["api"];
 
@@ -31,14 +34,28 @@ export function toTxn(a: ActivityDetails, timeZone: string, pairId?: string): Tx
     assetId: a.assetId, symbol: a.assetSymbol || a.assetId, name: a.assetName ?? "",
     quantity: a.quantity, unitPrice: a.unitPrice, amount: a.amount, fee: a.fee, tax: a.tax ?? null,
     currency: a.currency, ...(pairId && { pairId }),
+    needsReview: a.needsReview, sourceRecordId: a.sourceRecordId, sourceSystem: a.sourceSystem,
+    quoteMode: a.assetQuoteMode,
+    settlementDate: typeof (a as unknown as Record<string,unknown>).settlementDate === "string"
+      ? localDay((a as unknown as {settlementDate:string}).settlementDate, timeZone) : undefined,
+    evidence: [a.comment, a.description].filter((s): s is string => Boolean(s)),
   };
 }
 
 export async function loadConfig(api: Api): Promise<Config> {
+  await checkSettings(api.storage);
   return parseConfig(await api.storage.get(CONFIG_KEY));
 }
 export async function saveConfig(api: Api, config: Config): Promise<void> {
-  await api.storage.set(CONFIG_KEY, JSON.stringify(config));
+  await changeSettings(api.storage, {config});
+}
+
+export async function loadTaxFacts(api: Api): Promise<TaxFacts> {
+  await checkSettings(api.storage);
+  return parseFacts(await api.storage.get(FACTS_KEY));
+}
+export async function saveTaxFacts(api: Api, facts: TaxFacts): Promise<void> {
+  await changeSettings(api.storage, {facts});
 }
 
 /**
@@ -86,6 +103,14 @@ export async function loadData(api: Api): Promise<Loaded> {
   }
   const txns = activities.filter((a) => !isCash(a)).map((a) => toTxn(a, timeZone, pairs.get(a.id)));
 
+  // Instrument classification comes from the asset, never from a guessed ticker name.
+  const assetIds = [...new Set(txns.map(t=>t.assetId))];
+  const kinds = new Map<string,string>();
+  for (let i=0;i<assetIds.length;i+=8) await Promise.all(assetIds.slice(i,i+8).map(async id=>{
+    const asset=await api.assets.getProfile(id);
+    kinds.set(id,(asset.instrumentType??asset.kind??"").toUpperCase());
+  }));
+  for (const t of txns) t.instrumentType=kinds.get(t.assetId);
   const assets = new Map<string, AssetInfo>();
   const exchanges = new Map(activities.filter((a) => a.exchangeMic).map((a) => [a.assetId, a.exchangeMic!]));
   for (const t of txns) {

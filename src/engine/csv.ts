@@ -1,4 +1,4 @@
-import type { Disposition } from "./types";
+import type { AuditEntry, Disposition } from "./types";
 
 const cell = (value: string | number | null): string => {
   let text = value === null ? "" : String(value);
@@ -6,28 +6,35 @@ const cell = (value: string | number | null): string => {
   if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
-const table = (rows: (string | number | null)[][]) =>
+export const table = (rows: (string | number | null)[][]) =>
   "\uFEFF" + rows.map((row) => row.map(cell).join(",")).join("\r\n") + "\r\n";
 
-/** The columns of Schedule 3's table for shares and fund units. */
+/** Preparation workpaper, not a claimed direct-import format for tax software. */
 export function schedule3Csv(rows: Disposition[]): string {
   return table([
-    ["Number", "Name", "Year of acquisition", "Proceeds of disposition", "Adjusted cost base", "Outlays and expenses", "Gain (or loss)"],
+    ["Number", "Name", "Year of acquisition", "Proceeds of disposition", "Actual adjusted cost base", "Outlays and expenses", "Gain before tax adjustments", "Superficial loss denied", "Reportable gain or loss", "Rounding bridge", "Transaction ID", "Incomplete", "Trade date", "Settlement date", "Date source", "Evidence"],
     ...rows.map((d) => {
-      // Rounded parts must add up, so a denied loss lowers the cost that is claimed.
-      const proceeds = d.proceeds.toDecimalPlaces(2);
-      const outlays = d.outlays.toDecimalPlaces(2);
+      const proceeds = d.proceeds.toDecimalPlaces(2), acb = d.acb.toDecimalPlaces(2);
+      const outlays = d.outlays.toDecimalPlaces(2), denied = d.denied.toDecimalPlaces(2);
       const gain = d.gain.toDecimalPlaces(2);
-      return [
-        d.units.toDecimalPlaces(6).toString(),
-        `${d.name} (${d.symbol})`,
-        d.yearAcquired,
-        proceeds.toFixed(2),
-        proceeds.minus(outlays).minus(gain).toFixed(2),
-        outlays.toFixed(2),
-        gain.toFixed(2),
-      ];
+      const bridge = gain.minus(proceeds.minus(acb).minus(outlays).plus(denied));
+      return [d.units.toString(), `${d.name} (${d.symbol})`, d.yearAcquired,
+        proceeds.toFixed(2), acb.toFixed(2), outlays.toFixed(2), d.gainBeforeRules.toFixed(2),
+        denied.toFixed(2), gain.toFixed(2), bridge.toFixed(2), d.id, d.incomplete ? "yes" : "", d.tradeDate??"",d.settlementDate??"",d.dateSource??"",d.evidence?.join(" | ")??""];
     }),
+  ]);
+}
+
+/** Full-precision pooled tax history; no invented investment cash flows. */
+export function historyCsv(rows: AuditEntry[]): string {
+  return table([
+    ["Sequence", "Transaction ID", "Date", "Owner", "Security ID", "Symbol", "Account ID", "Action",
+      "Units before", "Units change", "Units after", "ACB before CAD", "ACB change CAD", "ACB after CAD",
+      "Average ACB after CAD", "Pending denied loss before CAD", "Pending denied loss after CAD", "Source fee", "Source currency", "Incomplete", "Trade date", "Settlement date", "Date source", "Evidence"],
+    ...rows.map(r => [r.sequence, r.transactionId, r.date, r.owner, r.key, r.symbol, r.accountId, r.action,
+      r.unitsBefore.toString(), r.unitsChange.toString(), r.unitsAfter.toString(), r.acbBefore.toString(),
+      r.acbChange.toString(), r.acbAfter.toString(), r.averageAfter?.toString() ?? "", r.pendingBefore.toString(),
+      r.pendingAfter.toString(), r.feeNative, r.currency, r.incomplete ? "yes" : "",r.tradeDate??"",r.settlementDate??"",r.dateSource??"",r.evidence?.join(" | ")??""]),
   ]);
 }
 

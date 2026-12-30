@@ -85,10 +85,10 @@ describe("T1135", () => {
   const G = { ...usd, assetId: "BAR" };
   const US = { FOO: "USA", BAR: "USA", XYZ: "CAN" };
 
-  it("does not count a switch between two foreign shares twice", () => {
+  it("labels an untimed same-day switch peak as a conservative estimate", () => {
     const r = report([account("A")], [buy("A", "2026-02-02", 10, 50_000, F), sell("A", "2026-05-01", 10, 50_000, F), buy("A", "2026-05-01", 10, 50_000, G)], US);
-    expect(money(r.maxCost)).toBe(75_000);
-    expect(r.status).toBe("none");
+    expect(money(r.maxCost)).toBe(150_000);
+    expect(r.approximate).toBe(true);
     expect(r.holdings).toHaveLength(2);
   });
   it("counts what was carried in from earlier years, even if sold in January", () => {

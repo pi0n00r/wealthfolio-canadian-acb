@@ -5,7 +5,7 @@ import type { Loaded } from "../data";
 import type { EngineInput, EngineResult, Slip } from "../engine/types";
 import { amountOf, Field, newId, Picker } from "./format";
 
-const EMPTY = { assetId: "", date: "", basis: "unit" as Slip["basis"], owner: "", currency: "CAD", roc: "", reinvested: "" };
+const EMPTY = { assetId: "", date: "", basis: "unit" as Slip["basis"], owner: "", currency: "CAD", evidence: "", roc: "", reinvested: "" };
 
 export function SlipsTab({ data, input, result, config, onSave }: {
   data: Loaded; input: EngineInput; result: EngineResult; config: Config; onSave: (config: Config) => Promise<void>;
@@ -47,7 +47,8 @@ export function SlipsTab({ data, input, result, config, onSave }: {
     if (roc === null || reinvested === null) return setStatus("Enter amounts as numbers.");
     if (!Number(roc) && !Number(reinvested)) return setStatus("Enter at least one amount.");
     if (Number(reinvested) < 0) return setStatus("A reinvested amount cannot be negative.");
-    const slip: Slip = { id: newId(), assetId: asset.id, symbol: asset.symbol, date: form.date, basis: form.basis, owner: form.basis === "total" ? owner : "", currency: form.currency, roc, reinvested };
+    if (!form.evidence.trim()) return setStatus("Enter the original slip or issuer source reference.");
+    const slip: Slip = { id: newId(), assetId: asset.id, symbol: asset.symbol, date: form.date, basis: form.basis, owner: form.basis === "total" ? owner : "", currency: form.currency, evidence: form.evidence.trim(), roc, reinvested };
     if (await store([...config.slips, slip])) setForm({ ...form, date: "", roc: "", reinvested: "" });
   };
   const per = form.basis === "unit" ? " per unit" : "";
@@ -72,6 +73,7 @@ export function SlipsTab({ data, input, result, config, onSave }: {
             <Field label={`Return of capital${per} (box 42)`} type="number" value={form.roc} onChange={(roc) => set({ roc })} placeholder="0.00" width="13rem" />
             <Field label={`Reinvested${per}, no new units`} type="number" value={form.reinvested} onChange={(reinvested) => set({ reinvested })} placeholder="0.00" width="13rem" />
             <Picker label="Currency" value={form.currency} onChange={(currency) => set({ currency })} options={[{ value: "CAD", label: "CAD" }, { value: "USD", label: "USD" }]} />
+            <Field label="Source reference" value={form.evidence} onChange={(evidence) => set({ evidence })} placeholder="Original slip or issuer breakdown" width="18rem" />
             <Button disabled={busy} onClick={() => void add()}>Add</Button>
           </div>
           {status && <p role="alert" className="text-destructive text-sm">{status}</p>}
@@ -105,6 +107,7 @@ export function SlipsTab({ data, input, result, config, onSave }: {
                       s.basis === "unit" ? "per unit, everyone" : `total for ${s.owner}`,
                     ].filter(Boolean).join(" · ")}
                   </p>
+                  {s.evidence && <p className="text-muted-foreground text-xs">{s.evidence}</p>}
                 </div>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => void store(config.slips.filter((x) => x.id !== s.id))}>Remove</Button>
               </div>

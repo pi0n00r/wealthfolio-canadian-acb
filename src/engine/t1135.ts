@@ -36,7 +36,7 @@ export interface ForeignHolding {
 
 export interface T1135 {
   status: FilingStatus;
-  /** The highest total cost at the end of any day in the year. */
+  /** Highest total cost across recorded atomic events in the year. */
   maxCost: Decimal;
   maxDate: string | null;
   income: Decimal;
@@ -47,6 +47,8 @@ export interface T1135 {
   /** Held in the year without saying where the company or fund is resident. */
   unknown: { key: string; symbols: string[]; name: string }[];
   incomplete: boolean;
+  approximate: boolean;
+  rulesQualified: boolean;
 }
 
 const value = (text: string | null): Decimal => {
@@ -85,18 +87,23 @@ export function t1135(
   }
   const label = (key: string) => ({ key, symbols: [...(named.get(key)?.symbols ?? [key])].sort(), name: named.get(key)?.name ?? key });
 
+  // The pooled engine buys before selling on untimed days. That exposes a
+  // conservative intraday peak, but cannot establish the real transaction order.
+  const relevant = input.txns.filter(t=>t.posted && t.date >= from && t.date <= to && t.date <= input.today && input.accounts.some(a=>a.id === t.accountId && a.owner === owner && a.treatment === "taxable") && country(toKey(t.assetId)) !== "CAN");
+  const mixedDay = relevant.some(t=>t.type === "BUY" && relevant.some(s=>s.date === t.date && s.type === "SELL"));
   const mine = result.costs.filter((c) => c.owner === owner && c.date <= to && c.date <= input.today);
   const start = new Map<string, Decimal>();
   const days = new Map<string, typeof mine>();
   const used = new Set<string>();
-  let incomplete = false;
+  let incomplete = result.warnings.some(w=>w.level === "error" && (!w.owner || w.owner === owner));
   const flagged = new Map<string, boolean>();
   for (const c of mine) {
     if (c.date < from) {
       start.set(c.key, c.cost);
       flagged.set(c.key, c.incomplete);
     } else {
-      days.set(c.date, [...(days.get(c.date) ?? []), c]);
+      const event = c.date + "|" + String(c.sequence ?? 0).padStart(12,"0");
+      days.set(event, [...(days.get(event) ?? []), c]);
       used.add(c.key);
     }
   }
@@ -142,7 +149,7 @@ export function t1135(
       h.maxCost = D.max(h.maxCost, c.cost);
       if (c.incomplete) incomplete = true;
     }
-    measure(date);
+    measure(date.slice(0,10));
   }
 
   const taxable = new Set(input.accounts.filter((a) => a.treatment === "taxable" && a.owner === owner).map((a) => a.id));
@@ -184,6 +191,6 @@ export function t1135(
     status: maxCost.gte(DETAILED_FROM) ? "detailed" : maxCost.gt(FILE_ABOVE) ? "simplified" : maxCost.gte(CLOSE_TO) ? "close" : "none",
     maxCost, maxDate, income: sum("income"), gain: sum("gain"),
     countries: [...perCountry].map(([code, cost]) => ({ country: code, maxCost: cost })).filter((c) => c.maxCost.gt(0)).sort((a, b) => b.maxCost.cmp(a.maxCost)),
-    holdings, extras: ownExtras, unknown, incomplete,
+    holdings, extras: ownExtras, unknown, incomplete, approximate: ownExtras.length > 0 || mixedDay, rulesQualified: year >= 2015 && year <= 2026,
   };
 }

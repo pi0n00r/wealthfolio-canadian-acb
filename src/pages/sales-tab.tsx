@@ -48,7 +48,7 @@ export function SalesTab({ ctx, result, today, onChecks }: {
         <Picker label="Year" value={year} onChange={setYear} options={years.map((y) => ({ value: String(y), label: String(y) }))} />
         {owners.length > 0 && <Picker label="Person" value={owner} onChange={setOwner} options={owners.map((o) => ({ value: o, label: o }))} />}
         <div className="flex gap-2">
-          <Button variant="outline" disabled={!rows.length} onClick={() => void download("schedule-3")}>Schedule 3 CSV</Button>
+          <Button variant="outline" disabled={!rows.length || unreliable > 0 || result.warnings.some(w=>w.level === "error")} onClick={() => void download("schedule-3")}>Tax workpaper CSV</Button>
           <Button variant="outline" disabled={!rows.length} onClick={() => void download("details")}>Details CSV</Button>
         </div>
       </div>
@@ -62,7 +62,7 @@ export function SalesTab({ ctx, result, today, onChecks }: {
       </div>
       {unreliable > 0 && (
         <p className="text-destructive text-sm">
-          {unreliable} of these {unreliable === 1 ? "is" : "are"} missing purchases or rates, so the total is not reliable.
+          {unreliable} of these have unresolved source, date, history or rate checks. Totals are provisional.
           <Button variant="link" size="sm" onClick={onChecks}>See checks</Button>
         </p>
       )}
@@ -125,7 +125,7 @@ export function SalesTab({ ctx, result, today, onChecks }: {
       )}
       <p className="text-muted-foreground text-xs">
         All amounts are in CAD at each day's exchange rate, from the Bank of Canada unless a row says otherwise. Years follow the dates recorded in Wealthfolio;
-        the CRA goes by the settlement date.
+        source-confirmed settlement dates take priority. Missing dates remain provisional. The CSV is a preparation workpaper, not a direct tax-software import.
       </p>
     </div>
   );

@@ -1,3 +1,22 @@
+# AC Canadian ACB candidate 0.3.0-ac.3
+
+Based on dnswus/wealthfolio-canadian-acb v0.3.0 (88bd695), retaining its MIT licence.
+Tested against the Wealthfolio 3.14.1 web server. This is a separate candidate,
+not an upstream release. It reads the host transaction records and stores only
+supplemental tax facts in add-on storage. No financial transaction writes are
+requested by the manifest.
+
+Additional capabilities: auditable full-precision per-owner/security history;
+source-backed non-cash opening balances; explicit trade and settlement facts;
+identity-bound retained evidence and duplicate exclusions; bond accrued-interest
+separation; actual ACB kept apart from denied-loss and rounding adjustments;
+verified settings backup/restore with interruption recovery. The tax workpaper
+export is blocked while errors remain. It is a preparation file, not a direct
+TurboTax import or a claim that a tax return is ready to file.
+
+See [OPERATIONS.md](OPERATIONS.md) for installation, exceptions, backup and removal.
+The upstream project description below is adapted for this candidate.
+
 # Canadian Tax Toolkit for Wealthfolio
 
 An add-on for [Wealthfolio](https://github.com/wealthfolio/wealthfolio) for Canadian investors. It works out adjusted cost base (ACB) the way the CRA asks for it, averaged per person over all of their taxable accounts, and helps with superficial losses, T3 slips, Schedule 3 and Form T1135. It was called "Canadian ACB" up to version 0.2.
@@ -20,19 +39,19 @@ Return of capital, reinvested (notional) distributions, DRIPs, splits, transfers
 
 ## Install
 
-Needs Wealthfolio 3.14 or newer.
+Qualified host: Wealthfolio web 3.14.1. Other versions and desktop hosts require a separate compatibility check.
 
-1. Download the ZIP from the [latest release](https://github.com/dnswus/wealthfolio-canadian-acb/releases/latest). Don't unzip it. (To build it yourself: `npm install && npm run bundle`, which writes it to `dist/`.)
+1. Use the exact `canadian-acb-addon-0.3.0-ac.3.zip` and checksum supplied with this candidate. Do not substitute an upstream ZIP. Do not unzip it. Rebuild with `npm ci && npm test && npm run type-check && npm run bundle`.
 2. In Wealthfolio open **Settings > Add-ons > Install from File** and choose the ZIP.
 3. Tick `www.bankofcanada.ca` under **Network hosts** (it starts unticked; without it, Wealthfolio's own rates are used). Install, then open **Canadian Tax** in the sidebar.
 4. In **Setup**, say who owns each account, whether it is taxable, who is married to whom, and which listings are the same security (for example DLR and DLR.U).
 
 ## Read this before you rely on it
 
-- **Your full history has to be in Wealthfolio**, from the first purchase of anything you still hold or sold. The **Checks** tab lists missing purchases, prices and rates it can see. It cannot see an account you never added, and Wealthfolio hides the transactions of archived accounts from add-ons, so unarchive any that held shares.
-- **Dates.** Years and the 30 days use the dates recorded in Wealthfolio. The CRA goes by settlement dates. Sales around year-end and purchases just outside the 30 days are pointed out.
+- **Use full history or evidenced opening carryforwards** for anything still held or sold. Openings replace covered history for tax only, without generating cash. Recent acquisition history is still required for superficial-loss analysis. The **Checks** tab lists missing purchases, prices and rates it can see. It cannot see an account you never added, and Wealthfolio hides the transactions of archived accounts from add-ons, so unarchive any that held shares.
+- **Dates.** Tax calculations use source-confirmed settlement dates where supplied. Otherwise recorded dates remain explicitly provisional and block tax export. A recorded date is not labelled a confirmed trade date unless its convention or individual evidence establishes it. Carry both actual dates when known.
 - **Partial superficial losses** use the CRA's formula: the least of units sold, units acquired in the 61 days and units still held at the end, divided by units sold. When several people or accounts bought, the denied loss is shared by units held at the end. That sharing is one defensible reading, not a published rule. Sales of one security on one day count as a single sale. If the buyer kept none and only someone else still holds shares, the loss is denied, left out of every cost base and flagged.
-- **Schedule 3 file.** A denied loss lowers the cost base in that file, so each row still adds up. The details file has the original figures.
+- **Tax workpaper file.** Original ACB, gross proceeds, fees, raw gain, denied loss, reportable gain and the cent-rounding bridge stay separate. The exporter never reduces actual ACB to make a tax-software arithmetic field fit. Review current tax software field semantics before manual entry.
 - **Affiliated persons** means you, your spouse and both your registered accounts. Corporations, partnerships and trusts are not handled.
 - **T3 slips.** Return of capital (box 42) and reinvested distributions count once you enter them under **T3 slips** or record them in Wealthfolio. Don't do both: some brokers, Wealthsimple among them, already export them. The add-on warns when Wealthfolio has one for the same fund around the same year, early the next year included. Per-unit amounts on each distribution's own date are the most exact. A year-end total does not correct a sale made earlier that year.
 - **Form T1135.** It only knows what is in Wealthfolio and what you add, so it can't tell you that you don't have to file. Where each company or fund is resident starts as a guess that you confirm. Cost is measured at the end of each day. Part B's market values are not worked out.
@@ -48,7 +67,7 @@ Everything is worked out inside Wealthfolio. The only thing sent out is a reques
 ## Development
 
 ```bash
-npm install
+npm ci
 npm test
 npm run type-check
 npm run bundle

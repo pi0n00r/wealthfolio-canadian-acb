@@ -45,9 +45,9 @@ describe("CSV", () => {
     txn("A", "2025-06-12", "BUY", 2, 60),
   ]);
 
-  it("has Schedule 3 rows that add up, with the denied loss taken out", () => {
+  it("preserves actual ACB and explicitly bridges the denied loss and rounding", () => {
     const [, line] = schedule3Csv(r.dispositions).trim().split("\r\n");
-    expect(line).toBe(`2,"'=Evil ""Co"", Inc (XYZ)",2025,50.00,50.00,0.00,0.00`);
+    expect(line).toContain(`2,"'=Evil ""Co"", Inc (XYZ)",2025,50.00,66.67,0.00,-16.67,16.67,0.00,0.00,`);
   });
   it("keeps the original figures in the detailed file", () => {
     const text = detailCsv(r.dispositions);
