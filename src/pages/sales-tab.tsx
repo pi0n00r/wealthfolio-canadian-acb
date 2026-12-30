@@ -1,6 +1,7 @@
+import { useBalancePrivacy } from "./privacy";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
 import {
-  Badge, Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useBalancePrivacy,
+  Badge, Button, Card, CardContent, Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@wealthfolio/ui";
 import Decimal from "decimal.js";
 import { Fragment, useState } from "react";
@@ -147,6 +148,6 @@ const Flags = ({ row }: { row: Disposition }) => (
 const Notes = ({ row, hidden }: { row: Disposition; hidden: boolean }) =>
   row.notes.length === 0 ? null : (
     <ul className="text-muted-foreground space-y-1 text-xs">
-      {row.notes.map((n) => <li key={n.code}>{hidden && n.code === "superficial-lost" ? "Part of this loss is gone for good, because the replacement shares are in a registered account." : n.text}</li>)}
+      {row.notes.map((n) => <li key={n.code}>{hidden ? "Tax adjustment details are hidden. Show amounts to read this note." : n.text}</li>)}
     </ul>
   );

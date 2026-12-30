@@ -1,7 +1,7 @@
 {
   "id": "canadian-acb-addon",
   "name": "Canadian Tax Toolkit",
-  "version": "0.3.0-ac.3",
+  "version": "0.3.0-ac.4",
   "description": "Canadian pooled ACB with source evidence, non-cash openings, audit history, T3 adjustments and provisional tax workpapers. Reads existing transactions.",
   "author": "dnswus",
   "license": "MIT",

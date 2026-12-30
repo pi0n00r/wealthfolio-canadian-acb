@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { isAcquisition } from "./activity";
 import type { EngineInput, EngineResult, Txn } from "./types";
 
 const D = Decimal.clone({ precision: 40 });
@@ -62,13 +63,25 @@ const value = (text: string | null): Decimal => {
 const tag = (text: string | null) => (text ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
 
 /** Income before foreign tax was withheld, reinvested dividends included. */
-function incomeOf(t: Txn): Decimal | null {
+function incomeOf(t: Txn): Decimal | null | undefined {
   const type = tag(t.type);
   const subtype = tag(t.subtype);
-  if (!t.posted || !["DIVIDEND", "INTEREST"].includes(type) || subtype === "RETURN_OF_CAPITAL") return null;
-  const amount = value(t.amount);
-  const net = amount.isZero() ? value(t.quantity).times(value(t.unitPrice)) : amount;
-  return net.plus(value(t.fee).abs()).plus(value(t.tax).abs());
+  if (!t.posted || !["DIVIDEND", "INTEREST"].includes(type) || subtype === "RETURN_OF_CAPITAL") return undefined;
+  const number = (text: string | null): Decimal | null => {
+    if (text === null || !text.trim()) return null;
+    try { const n = new D(text); return n.isFinite() ? n : null; } catch { return null; }
+  };
+  let net = number(t.amount);
+  if (net === null) {
+    if (t.amount !== null && t.amount.trim()) return null;
+    const units = number(t.quantity), price = number(t.unitPrice);
+    if (units === null || price === null) return null;
+    net = units.times(price);
+  }
+  const fee = t.fee === null || !t.fee.trim() ? ZERO : number(t.fee);
+  const tax = t.tax === null || !t.tax.trim() ? ZERO : number(t.tax);
+  if (fee === null || tax === null) return null;
+  return net.plus(fee.abs()).plus(tax.abs());
 }
 
 /** `country` gives "CAN", another code, or null when nobody has said. */
@@ -90,12 +103,16 @@ export function t1135(
   // The pooled engine buys before selling on untimed days. That exposes a
   // conservative intraday peak, but cannot establish the real transaction order.
   const relevant = input.txns.filter(t=>t.posted && t.date >= from && t.date <= to && t.date <= input.today && input.accounts.some(a=>a.id === t.accountId && a.owner === owner && a.treatment === "taxable") && country(toKey(t.assetId)) !== "CAN");
-  const mixedDay = relevant.some(t=>t.type === "BUY" && relevant.some(s=>s.date === t.date && s.type === "SELL"));
+  const mixedDay = relevant.some(t=>isAcquisition(t) && relevant.some(s=>s.date === t.date && s.type === "SELL"));
   const mine = result.costs.filter((c) => c.owner === owner && c.date <= to && c.date <= input.today);
   const start = new Map<string, Decimal>();
   const days = new Map<string, typeof mine>();
   const used = new Set<string>();
-  let incomplete = result.warnings.some(w=>w.level === "error" && (!w.owner || w.owner === owner));
+  let incomplete = result.warnings.some(w=>w.level === "error" && (!w.owner || w.owner === owner))
+    || relevant.some(t=>t.type === "OPENING");
+  // A midyear balance cannot prove maxima or income earlier in that year.
+  const taxableOwners = new Set(input.accounts.filter(a=>a.treatment==="taxable").map(a=>a.owner));
+  if (extras.some(e=>e.year===year && !taxableOwners.has(e.owner))) incomplete = true;
   const flagged = new Map<string, boolean>();
   for (const c of mine) {
     if (c.date < from) {
@@ -156,8 +173,10 @@ export function t1135(
   for (const t of input.txns) {
     if (!taxable.has(t.accountId) || t.date < from || t.date > to || t.date > input.today) continue;
     const key = toKey(t.assetId);
+    if (country(key) === "CAN") continue;
     const amount = incomeOf(t);
-    if (!amount) continue;
+    if (amount === undefined) continue;
+    if (amount === null) { incomplete = true; continue; }
     let h = foreign.get(key);
     if (!h) {
       // A dividend can arrive after the last share was sold.

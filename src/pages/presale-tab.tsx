@@ -1,6 +1,7 @@
+import { useBalancePrivacy } from "./privacy";
 import { useQuery } from "@tanstack/react-query";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, Skeleton, useBalancePrivacy } from "@wealthfolio/ui";
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, Skeleton } from "@wealthfolio/ui";
 import Decimal from "decimal.js";
 import { useMemo, useState } from "react";
 import { type Loaded, loadQuotes } from "../data";
@@ -80,7 +81,7 @@ export function PresaleTab({ ctx, data, input, result }: { ctx: AddonContext; da
         </section>
       ))}
       {found.list.length === 0 && !quotes.error && (
-        <Card><CardContent className="text-muted-foreground p-6 text-sm">No taxable holding is below its cost.</CardContent></Card>
+        <Card><CardContent className="text-muted-foreground p-6 text-sm">{found.unpriced > 0 ? "No priced taxable holding is below cost. Some holdings could not be checked because prices are missing." : "No taxable holding is below its cost."}</CardContent></Card>
       )}
       <p className="text-muted-foreground text-xs">
         {[

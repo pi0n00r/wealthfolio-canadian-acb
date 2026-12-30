@@ -1,4 +1,5 @@
-import { Badge, Card, CardContent, useBalancePrivacy } from "@wealthfolio/ui";
+import { useBalancePrivacy } from "./privacy";
+import { Badge, Card, CardContent } from "@wealthfolio/ui";
 import type { Position } from "../engine/types";
 import { count, money } from "./format";
 

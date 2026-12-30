@@ -3,7 +3,7 @@ import type { AuditEntry, Disposition } from "./types";
 const cell = (value: string | number | null): string => {
   let text = value === null ? "" : String(value);
   // Keep spreadsheets from running text as a formula; plain numbers are left alone.
-  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+  if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 export const table = (rows: (string | number | null)[][]) =>
