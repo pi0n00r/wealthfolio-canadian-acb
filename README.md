@@ -1,4 +1,4 @@
-# AC Canadian ACB candidate 0.3.0-ac.3
+# Canadian Tax Toolkit — AC fork
 
 Based on dnswus/wealthfolio-canadian-acb v0.3.0 (88bd695), retaining its MIT licence.
 Tested against the Wealthfolio 3.14.1 web server. This is a separate candidate,
