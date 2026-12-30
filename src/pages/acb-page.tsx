@@ -6,10 +6,11 @@ import {
 } from "@wealthfolio/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { calculateTax, prepareTaxInput } from "../tax-facts";
-import { changeSettings, recoverSettings } from "../settings-store";
+import { changeSettings, recoverSettings, restoreSettings, parseSettingsBackup, type SettingsPair } from "../settings-store";
+import { useBalancePrivacy } from "./privacy";
 import { EvidenceTab } from "./evidence-tab";
 import { type Config, suggestGroups } from "../config";
-import { engineInput, loadConfig, loadData, loadTaxFacts, saveTaxFacts, saveConfig } from "../data";
+import { engineInput, loadConfig, loadData, loadTaxFacts } from "../data";
 import { HistoryTab } from "./history-tab";
 import { ChecksTab } from "./checks-tab";
 import { PositionsTab } from "./positions-tab";
@@ -27,7 +28,7 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
   const [tab, setTab] = useState<string | null>(null);
   const config = useQuery({ queryKey: ["canadian-acb", "config"], queryFn: () => loadConfig(ctx.api) });
   const facts = useQuery({ queryKey: ["canadian-acb", "facts"], queryFn: () => loadTaxFacts(ctx.api) });
-  const data = useQuery({ queryKey: ["canadian-acb", "data"], queryFn: () => loadData(ctx.api), staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
+  const data = useQuery({ queryKey: ["canadian-acb", "data", config.data, facts.data], queryFn: () => loadData(ctx.api,config.data!,facts.data!), enabled:!!config.data && !!facts.data, staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
   const input = useMemo(
     () => (data.data && config.data ? engineInput(data.data, config.data) : null),
     [data.data, config.data],
@@ -43,10 +44,27 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
     if (tab) top.current?.scrollIntoView({ block: "end" });
   }, [tab]);
 
-  const save = async (next: Config) => {
-    await saveConfig(ctx.api, next);
-    client.setQueryData(["canadian-acb", "config"], next);
+  const writeBusy = useRef(false);
+  const [saving,setSaving] = useState(false);
+  const exclusive = async (action:()=>Promise<void>) => {
+    if(writeBusy.current)throw new Error("A settings change is already being saved. Wait for its result before editing another tab.");
+    writeBusy.current=true;setSaving(true);
+    try {await action();}
+    finally {writeBusy.current=false;setSaving(false);}
   };
+  const write = async (next:Partial<SettingsPair>, restore=false) => exclusive(async()=>{
+    const expected={...(config.data?{config:config.data}:{}),...(facts.data?{facts:facts.data}:{})};
+    try {
+      if(restore)await restoreSettings(ctx.api.storage,next as SettingsPair,expected);
+      else await changeSettings(ctx.api.storage,next,expected);
+      if(next.config)client.setQueryData(["canadian-acb","config"],next.config);
+      if(next.facts)client.setQueryData(["canadian-acb","facts"],next.facts);
+    } catch(error) {
+      await Promise.all([config.refetch(),facts.refetch()]);
+      throw error;
+    }
+  });
+  const save = (next:Config) => write({config:next});
 
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const problem = config.error ?? data.error ?? facts.error ?? computation.error;
@@ -59,9 +77,20 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
             <p>{problem.message}</p>
             <Button variant="outline" size="sm" onClick={() => { void config.refetch(); void data.refetch(); void facts.refetch(); }}>Try again</Button>
             <Button variant="outline" size="sm" onClick={async()=>{
-              try {await recoverSettings(ctx.api.storage);setRecoveryError(null);await Promise.all([config.refetch(),facts.refetch()]);}
+              try {await exclusive(async()=>{await recoverSettings(ctx.api.storage);setRecoveryError(null);await Promise.all([config.refetch(),facts.refetch()]);});}
               catch(e){setRecoveryError(String(e));}
             }}>Restore previous add-on settings</Button>
+            <label className="block text-sm">Restore a verified complete settings backup
+              <input type="file" accept=".json,application/json" disabled={saving} onChange={async e=>{
+                const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(!file)return;
+                try {
+                  if(file.size>5_000_000)throw new Error("Settings file is too large.");
+                  const backup=parseSettingsBackup(await file.text());
+                  await write(backup,true);setRecoveryError(null);
+                  await Promise.all([config.refetch(),facts.refetch()]);
+                } catch(error){setRecoveryError(error instanceof Error?error.message:String(error));}
+              }}/>
+            </label>
             {recoveryError && <p role="alert">{recoveryError}</p>}
           </AlertDescription>
         </Alert>
@@ -105,7 +134,7 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
           </AlertDescription>
         </Alert>
       )}
-      <Tabs value={current} onValueChange={setTab}>
+      <fieldset disabled={saving} className="contents"><Tabs value={current} onValueChange={value=>{if(!writeBusy.current)setTab(value);}}>
         <TabsList className="mb-4" style={{ maxWidth: "100%", overflowX: "auto", justifyContent: "flex-start" }}>
           <TabsTrigger style={KEEP} value="sales">Sales</TabsTrigger>
           <TabsTrigger style={KEEP} value="presale">Before you sell</TabsTrigger>
@@ -127,11 +156,8 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
         <TabsContent value="t1135"><T1135Tab data={data.data} input={prepareTaxInput(input,facts.data).input} result={result} config={config.data} onSave={save} onChecks={() => setTab("checks")} /></TabsContent>
         <TabsContent value="checks"><ChecksTab warnings={result.warnings} /></TabsContent>
         <TabsContent value="evidence"><EvidenceTab key={JSON.stringify(facts.data)} ctx={ctx} data={data.data} config={config.data} facts={facts.data}
-          onSave={async(next)=>{await saveTaxFacts(ctx.api,next);client.setQueryData(["canadian-acb","facts"],next);}}
-          onRestore={async(nextConfig,nextFacts)=>{
-            await changeSettings(ctx.api.storage,{config:nextConfig,facts:nextFacts});
-            client.setQueryData(["canadian-acb","config"],nextConfig);client.setQueryData(["canadian-acb","facts"],nextFacts);
-          }}/></TabsContent>
+          onSave={next=>write({facts:next})}
+          onRestore={(nextConfig,nextFacts)=>write({config:nextConfig,facts:nextFacts},true)}/></TabsContent>
         <TabsContent value="setup">
           <SetupTab
             key={JSON.stringify(config.data)}
@@ -141,7 +167,7 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
             onSave={async (next) => { await save(next); setTab("sales"); }}
           />
         </TabsContent>
-      </Tabs>
+      </Tabs></fieldset>
       <p className="text-muted-foreground mt-6 text-xs">
         Not tax advice. Check these figures against your slips and statements before you file.
       </p>
@@ -149,9 +175,18 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
   );
 }
 
-const Shell = ({ children }: { children: React.ReactNode }) => (
-  <Page>
+const Shell = ({ children }: { children: React.ReactNode }) => {
+  const { isBalanceHidden, toggleBalanceVisibility } = useBalancePrivacy();
+  return <Page>
     <PageHeader heading="Canadian Tax Toolkit" />
-    <PageContent>{children}</PageContent>
-  </Page>
-);
+    <PageContent>
+      <div className="mb-4 flex items-center gap-3">
+        <Button variant="outline" size="sm" onClick={toggleBalanceVisibility} aria-pressed={isBalanceHidden}>
+          {isBalanceHidden ? "Show amounts" : "Hide amounts"}
+        </Button>
+        <p className="text-muted-foreground text-xs">Display privacy for this add-on. Exports contain full figures.</p>
+      </div>
+      {children}
+    </PageContent>
+  </Page>;
+};

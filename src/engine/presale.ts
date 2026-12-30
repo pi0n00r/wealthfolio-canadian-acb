@@ -57,8 +57,17 @@ export const safeToBuyBack = (sold: string) => addDays(sold, SAFE);
 /** Securities that follow the same index as `key`, without `key` itself. */
 export function similarKeys(input: EngineInput, key: string): Set<string> {
   const toKey = (id: string) => input.sameSecurity.find((g) => g.includes(id))?.[0] ?? id;
-  const keys = (input.sameIndex ?? []).map((g) => g.map(toKey)).filter((g) => g.includes(key)).flat();
-  return new Set(keys.filter((k) => k !== key));
+  const groups = (input.sameIndex ?? []).map(g=>g.map(toKey));
+  const keys = new Set([toKey(key)]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const group of groups) if (group.some(k=>keys.has(k))) for (const k of group) {
+      if (!keys.has(k)) { keys.add(k); changed = true; }
+    }
+  }
+  keys.delete(toKey(key));
+  return keys;
 }
 
 const household = (input: EngineInput, owner: string) =>
@@ -108,7 +117,7 @@ export function trySale(input: EngineInput, held: Held[], owner: string, key: st
   const near = narrow(input, key);
   const rate: EngineInput["rate"] = (currency, date) =>
     (date === input.today ? rates.get(currency) : undefined) ?? input.rate(currency, date);
-  const before = calculate(near);
+  const before = calculate({ ...near, rate });
   const after = calculate({ ...near, rate, txns: [...near.txns, ...sales] });
 
   const mine = after.dispositions.filter((d) => d.id.startsWith(MARK));

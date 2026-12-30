@@ -69,6 +69,9 @@ export function parseConfig(serialized: string | null): Config {
     if (!e || !text(e.id) || extraIds.has(e.id) || !text(e.owner) || !text(e.description) || !Number.isInteger(e.year) || e.year < 1900 || e.year > 9999 || !/^[A-Z]{3}$/.test(e.country) || !amount(e.maxCost,false) || !e.maxCost || !amount(e.income) || !amount(e.gain)) throw bad();
     extraIds.add(e.id);
   }
+  const taxableOwners = new Set(Object.values(value.accounts).filter(a=>a.treatment==="taxable").map(a=>a.owner));
+  if (value.foreign.some(e=>!taxableOwners.has(e.owner)) || value.slips.some(s=>s.basis==="total" && !taxableOwners.has(s.owner)))
+    throw new Error("An owner is still referenced by foreign-property or person-total T3 records. Resolve those records explicitly before renaming or reassigning the accounts.");
   if (value.sameIndex.some(g=>!Array.isArray(g) || g.length<2 || g.some(id=>!text(id)) || new Set(g).size!==g.length) || value.indexIgnored.some(id=>!text(id))) throw bad();
   return value;
 }

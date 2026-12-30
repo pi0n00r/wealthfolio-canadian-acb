@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0-ac.3",
+  "version": "0.3.0-ac.4",
   "addonId": "canadian-acb-addon",
   "hostVersion": "3.14.1",
   "integration": "Host-managed add-on ZIP; no independent Compose service, port, daemon, credential or host migration",

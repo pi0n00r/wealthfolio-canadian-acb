@@ -41,7 +41,7 @@ Return of capital, reinvested (notional) distributions, DRIPs, splits, transfers
 
 Qualified host: Wealthfolio web 3.14.1. Other versions and desktop hosts require a separate compatibility check.
 
-1. Use the exact `canadian-acb-addon-0.3.0-ac.3.zip` and checksum supplied with this candidate. Do not substitute an upstream ZIP. Do not unzip it. Rebuild with `npm ci && npm test && npm run type-check && npm run bundle`.
+1. Use the exact `canadian-acb-addon-0.3.0-ac.4.zip` and checksum supplied with this candidate. Do not substitute an upstream ZIP. Do not unzip it. Rebuild with `npm ci && npm test && npm run type-check && npm run bundle`.
 2. In Wealthfolio open **Settings > Add-ons > Install from File** and choose the ZIP.
 3. Tick `www.bankofcanada.ca` under **Network hosts** (it starts unticked; without it, Wealthfolio's own rates are used). Install, then open **Canadian Tax** in the sidebar.
 4. In **Setup**, say who owns each account, whether it is taxable, who is married to whom, and which listings are the same security (for example DLR and DLR.U).
@@ -54,7 +54,7 @@ Qualified host: Wealthfolio web 3.14.1. Other versions and desktop hosts require
 - **Tax workpaper file.** Original ACB, gross proceeds, fees, raw gain, denied loss, reportable gain and the cent-rounding bridge stay separate. The exporter never reduces actual ACB to make a tax-software arithmetic field fit. Review current tax software field semantics before manual entry.
 - **Affiliated persons** means you, your spouse and both your registered accounts. Corporations, partnerships and trusts are not handled.
 - **T3 slips.** Return of capital (box 42) and reinvested distributions count once you enter them under **T3 slips** or record them in Wealthfolio. Don't do both: some brokers, Wealthsimple among them, already export them. The add-on warns when Wealthfolio has one for the same fund around the same year, early the next year included. Per-unit amounts on each distribution's own date are the most exact. A year-end total does not correct a sale made earlier that year.
-- **Form T1135.** It only knows what is in Wealthfolio and what you add, so it can't tell you that you don't have to file. Where each company or fund is resident starts as a guess that you confirm. Cost is measured at the end of each day. Part B's market values are not worked out.
+- **Form T1135.** It only knows what is in Wealthfolio and what you add, so it can't tell you that you don't have to file. Where each company or fund is resident starts as a guess that you confirm. Cost is measured after each recorded event, including intraday peaks. Uncertain same-day ordering and midyear opening coverage remain provisional. Part B's market values are not worked out.
 - **Funds on the same index.** Whether the CRA treats them as identical property is not settled, so this is only a warning. Cost bases and past sales don't change. The index is read from the fund's name; add or untick groups in **Setup**.
 - **Transfers** to a registered account or to someone other than your spouse count as sales at market value. These are flagged, not calculated.
 - **Not supported:** options, short sales, denying losses across different funds, capital gains reserves, foreign tax credits, Quebec's TP forms, and the capital gains or attribution rules for children.
@@ -80,3 +80,5 @@ The rules are in `src/engine`, which has no Wealthfolio or React code in it. All
 ## Licence
 
 MIT
+
+Display privacy: the add-on opens with amounts hidden and has its own Show amounts / Hide amounts control. Wealthfolio 3.14.1 does not bridge its host privacy preference into the isolated add-on frame. The control persists across add-on tabs for the current visit and resets to hidden on entry/reload. It masks displayed figures, generated notes and stored evidence fields; exported files still contain full values. No core patch or new storage key is required.

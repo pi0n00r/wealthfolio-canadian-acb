@@ -1,4 +1,5 @@
-import { Badge, Button, Card, CardContent, useBalancePrivacy } from "@wealthfolio/ui";
+import { useBalancePrivacy } from "./privacy";
+import { Badge, Button, Card, CardContent } from "@wealthfolio/ui";
 import { useMemo, useState } from "react";
 import { type Config, residenceOf } from "../config";
 import type { Loaded } from "../data";
@@ -21,7 +22,7 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
   const { isBalanceHidden: hidden } = useBalancePrivacy();
   const owners = [...new Set(input.accounts.filter((a) => a.treatment === "taxable").map((a) => a.owner))].sort();
   const thisYear = Number(data.today.slice(0, 4));
-  const first = Math.min(thisYear, ...result.costs.map((c) => Number(c.date.slice(0, 4))));
+  const years = [...new Set([...Array.from({length:thisYear-1900+1},(_,i)=>thisYear-i),...config.foreign.map(e=>e.year)])].sort((a,b)=>b-a);
   const [year, setYear] = useState(String(thisYear));
   const [chosen, setOwner] = useState("");
   const [form, setForm] = useState(EMPTY);
@@ -83,7 +84,7 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <Picker label="Year" value={year} onChange={setYear}
-          options={Array.from({ length: thisYear - first + 1 }, (_, i) => String(thisYear - i)).map((y) => ({ value: y, label: y }))} />
+          options={years.map(y=>({value:String(y),label:String(y)}))} />
         <Picker label="Person" value={owner} onChange={setOwner} options={owners.map((o) => ({ value: o, label: o }))} />
       </div>
 
@@ -167,14 +168,15 @@ export function T1135Tab({ data, input, result, config, onSave, onChecks }: {
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">Counted as Canadian</h2>
           <p className="text-muted-foreground text-sm">{domestic.map((d) => d.symbol).join(", ")}</p>
-          <div className="flex">
+          <div className="flex gap-3">
+            <Button disabled={busy || domestic.every(d=>residence(d.key).confirmed)} onClick={()=>void store({residence:{...config.residence,...Object.fromEntries(domestic.map(d=>[d.key,"CAN"]))}})}>Confirm these are Canadian</Button>
             <Picker label="One of these is foreign" value="" onChange={(key) => { if (key) setCountry(key, "USA"); }}
               options={[{ value: "", label: "Choose to move it up" }, ...domestic.map((d) => ({ value: d.key, label: d.symbol }))]} />
           </div>
         </section>
       )}
       <p className="text-muted-foreground text-xs">
-        Cost uses the exchange rate on each purchase day and is measured at the end of each day. Income is before foreign tax was withheld. Part B also
+        Cost uses the exchange rate on each purchase day and is measured after each recorded event; uncertain same-day order remains provisional. Income is before foreign tax was withheld. Part B also
         asks for market values, which this add-on does not work out.
       </p>
     </div>

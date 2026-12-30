@@ -1,6 +1,6 @@
 import type { Account } from "@wealthfolio/addon-sdk";
 import { Button, Card, CardContent, Checkbox, Input } from "@wealthfolio/ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type AssetInfo, type Config, groupId, resolveAccounts, suggestGroups } from "../config";
 import { findIndexGroups } from "../engine/index-funds";
 import type { Treatment } from "../engine/types";
@@ -16,6 +16,7 @@ export function SetupTab({ accounts, assets, config, onSave }: {
   accounts: Account[]; assets: AssetInfo[]; config: Config; onSave: (config: Config) => Promise<void>;
 }) {
   const [settings, setSettings] = useState(() => Object.fromEntries(resolveAccounts(accounts, config)));
+  useEffect(()=>setSettings(previous=>({...Object.fromEntries(resolveAccounts(accounts,config)),...previous})),[accounts,config]);
   const [spouses, setSpouses] = useState(config.spouses);
   const [saved, setSaved] = useState(config.sameSecurity);
   // Every likely pair, including those left unticked before, so a choice can be changed.
@@ -65,7 +66,7 @@ export function SetupTab({ accounts, assets, config, onSave }: {
         <Card>
           <CardContent className="divide-y p-0">
             {accounts.map((a) => {
-              const value = settings[a.id]!;
+              const value = settings[a.id] ?? resolveAccounts([a],config).get(a.id)!;
               const set = (change: Partial<typeof value>) => setSettings({ ...settings, [a.id]: { ...value, ...change } });
               return (
                 <div key={a.id} className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3 sm:items-end">
