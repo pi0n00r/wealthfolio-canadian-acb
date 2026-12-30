@@ -5,9 +5,12 @@ import {
   Tabs, TabsContent, TabsList, TabsTrigger,
 } from "@wealthfolio/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { calculate } from "../engine/engine";
+import { calculateTax, prepareTaxInput } from "../tax-facts";
+import { changeSettings, recoverSettings } from "../settings-store";
+import { EvidenceTab } from "./evidence-tab";
 import { type Config, suggestGroups } from "../config";
-import { engineInput, loadConfig, loadData, saveConfig } from "../data";
+import { engineInput, loadConfig, loadData, loadTaxFacts, saveTaxFacts, saveConfig } from "../data";
+import { HistoryTab } from "./history-tab";
 import { ChecksTab } from "./checks-tab";
 import { PositionsTab } from "./positions-tab";
 import { PresaleTab } from "./presale-tab";
@@ -18,12 +21,17 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
   const client = useQueryClient();
   const [tab, setTab] = useState<string | null>(null);
   const config = useQuery({ queryKey: ["canadian-acb", "config"], queryFn: () => loadConfig(ctx.api) });
-  const data = useQuery({ queryKey: ["canadian-acb", "data"], queryFn: () => loadData(ctx.api), staleTime: 60_000 });
+  const facts = useQuery({ queryKey: ["canadian-acb", "facts"], queryFn: () => loadTaxFacts(ctx.api) });
+  const data = useQuery({ queryKey: ["canadian-acb", "data"], queryFn: () => loadData(ctx.api), staleTime: 60_000, refetchInterval: 60_000, refetchOnWindowFocus: true });
   const input = useMemo(
     () => (data.data && config.data ? engineInput(data.data, config.data) : null),
     [data.data, config.data],
   );
-  const result = useMemo(() => (input ? calculate(input) : null), [input]);
+  const computation = useMemo(() => {
+    try { return { result: input && facts.data ? calculateTax(input, facts.data) : null, error: null }; }
+    catch (e) { return { result: null, error: e instanceof Error ? e : new Error(String(e)) }; }
+  }, [input, facts.data]);
+  const result = computation.result;
 
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -35,7 +43,8 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
     client.setQueryData(["canadian-acb", "config"], next);
   };
 
-  const problem = config.error ?? data.error;
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const problem = config.error ?? data.error ?? facts.error ?? computation.error;
   if (problem) {
     return (
       <Shell>
@@ -43,13 +52,18 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
           <AlertTitle>Could not load your transactions</AlertTitle>
           <AlertDescription>
             <p>{problem.message}</p>
-            <Button variant="outline" size="sm" onClick={() => { void config.refetch(); void data.refetch(); }}>Try again</Button>
+            <Button variant="outline" size="sm" onClick={() => { void config.refetch(); void data.refetch(); void facts.refetch(); }}>Try again</Button>
+            <Button variant="outline" size="sm" onClick={async()=>{
+              try {await recoverSettings(ctx.api.storage);setRecoveryError(null);await Promise.all([config.refetch(),facts.refetch()]);}
+              catch(e){setRecoveryError(String(e));}
+            }}>Restore previous add-on settings</Button>
+            {recoveryError && <p role="alert">{recoveryError}</p>}
           </AlertDescription>
         </Alert>
       </Shell>
     );
   }
-  if (!input || !result || !data.data || !config.data) {
+  if (!input || !result || !data.data || !config.data || !facts.data) {
     return (
       <Shell>
         <div className="space-y-3" aria-label="Loading">
@@ -90,14 +104,25 @@ export default function AcbPage({ ctx }: { ctx: AddonContext }) {
         <TabsList className="mb-4" style={{ maxWidth: "100%", overflowX: "auto", justifyContent: "flex-start" }}>
           <TabsTrigger value="sales">Sales</TabsTrigger>
           <TabsTrigger value="presale">Before you sell</TabsTrigger>
+          <TabsTrigger value="history">ACB history</TabsTrigger>
           <TabsTrigger value="positions">Cost base</TabsTrigger>
           <TabsTrigger value="checks">Checks{checks > 0 ? ` (${checks})` : ""}</TabsTrigger>
+          <TabsTrigger value="evidence">Evidence &amp; openings</TabsTrigger>
           <TabsTrigger value="setup">Setup</TabsTrigger>
         </TabsList>
         <TabsContent value="sales"><SalesTab ctx={ctx} result={result} today={data.data.today} onChecks={() => setTab("checks")} /></TabsContent>
-        <TabsContent value="presale"><PresaleTab ctx={ctx} data={data.data} input={input} result={result} /></TabsContent>
+        <TabsContent value="presale">{result.warnings.some(w=>w.level==="error")
+          ? <Alert><AlertTitle>Resolve incomplete tax evidence first</AlertTitle><AlertDescription>Sale estimates require complete openings, dates and source mappings.</AlertDescription></Alert>
+          : <PresaleTab ctx={ctx} data={data.data} input={prepareTaxInput(input,facts.data).input} result={result} />}</TabsContent>
+        <TabsContent value="history"><HistoryTab ctx={ctx} history={result.history} /></TabsContent>
         <TabsContent value="positions"><PositionsTab positions={result.positions} /></TabsContent>
         <TabsContent value="checks"><ChecksTab warnings={result.warnings} /></TabsContent>
+        <TabsContent value="evidence"><EvidenceTab key={JSON.stringify(facts.data)} ctx={ctx} data={data.data} config={config.data} facts={facts.data}
+          onSave={async(next)=>{await saveTaxFacts(ctx.api,next);client.setQueryData(["canadian-acb","facts"],next);}}
+          onRestore={async(nextConfig,nextFacts)=>{
+            await changeSettings(ctx.api.storage,{config:nextConfig,facts:nextFacts});
+            client.setQueryData(["canadian-acb","config"],nextConfig);client.setQueryData(["canadian-acb","facts"],nextFacts);
+          }}/></TabsContent>
         <TabsContent value="setup">
           <SetupTab
             key={JSON.stringify(config.data)}

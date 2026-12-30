@@ -1,0 +1,10 @@
+{
+  "version": "0.3.0-ac.2",
+  "addonId": "canadian-acb-addon",
+  "hostVersion": "3.14.1",
+  "integration": "Host-managed add-on ZIP; no independent Compose service, port, daemon, credential or host migration",
+  "defaultNetworkApproval": [],
+  "optionalPublicFxHost": "www.bankofcanada.ca",
+  "settingsAuthority": "Wealthfolio add-on storage; private exported settings are the recovery copy",
+  "liveInstalled": false
+}

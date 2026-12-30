@@ -25,13 +25,25 @@ export const emptyConfig = (): Config => ({
 });
 
 export function parseConfig(text: string | null): Config {
-  if (!text) return emptyConfig();
-  try {
-    const value = JSON.parse(text) as Partial<Config>;
-    return value.version === 1 ? { ...emptyConfig(), ...value } : emptyConfig();
-  } catch {
-    return emptyConfig();
+  if (text === null) return emptyConfig();
+  const bad = () => new Error("Invalid account settings. Restore verified settings before calculating tax.");
+  let value: Config;
+  try { value = { ...emptyConfig(), ...JSON.parse(text) }; } catch { throw bad(); }
+  if (value.version !== 1 || typeof value.confirmed !== "boolean" || !value.accounts || Array.isArray(value.accounts)
+    || !Array.isArray(value.spouses) || !Array.isArray(value.sameSecurity) || !Array.isArray(value.dismissed)) throw bad();
+  for (const a of Object.values(value.accounts)) if (!a || typeof a.owner !== "string" || !a.owner.trim() || !["taxable", "registered", "ignore"].includes(a.treatment)) throw bad();
+  const owners = new Set<string>();
+  for (const pair of value.spouses) {
+    if (!Array.isArray(pair) || pair.length !== 2 || pair.some(s=>typeof s!=="string" || !s.trim()) || pair[0]===pair[1] || pair.some(s=>owners.has(s))) throw bad();
+    pair.forEach(s=>owners.add(s));
   }
+  const assets = new Set<string>();
+  for (const group of value.sameSecurity) {
+    if (!Array.isArray(group) || group.length<2 || group.some(s=>typeof s!=="string" || !s || assets.has(s)) || new Set(group).size!==group.length) throw bad();
+    group.forEach(s=>assets.add(s));
+  }
+  if (value.dismissed.some(s=>typeof s!=="string")) throw bad();
+  return value;
 }
 
 const REGISTERED = /\b(tfsa|rrsp|resp|fhsa|rrif|rdsp|lira|lif|lrsp|rpp|dpsp|celi|reer|reee|celiapp|ferr|reei|cri|registered|enregistr\w*)\b/i;

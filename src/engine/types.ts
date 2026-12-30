@@ -36,6 +36,21 @@ export interface Txn {
   currency: string;
   /** The other half of a linked transfer or conversion. */
   pairId?: string;
+  tradeDate?: string;
+  settlementDate?: string;
+  dateSource?: string;
+  evidence?: string[];
+  needsReview?: boolean;
+  sourceRecordId?: string;
+  sourceSystem?: string;
+  quoteMode?: string;
+  instrumentType?: string;
+  /** Native-currency accrued interest excluded from capital proceeds/cost. */
+  accruedInterest?: string;
+  /** A verified CAD tax basis; does not rewrite the host cash amount. */
+  taxCostCad?: string;
+  openingYear?: number;
+  taxIncomplete?: boolean;
 }
 
 export interface Rate {
@@ -48,6 +63,8 @@ export interface Rate {
 export interface EngineInput {
   accounts: EngineAccount[];
   txns: Txn[];
+  /** Source-backed acquisitions already included in an opening; loss-window analysis only. */
+  priorAcquisitions?: Txn[];
   /** Pairs of owners who are spouses or common-law partners. */
   spouses: [string, string][];
   /** Asset ids that are the same property for tax, e.g. DLR and DLR.U. */
@@ -100,6 +117,10 @@ export interface Disposition {
   denied: Decimal;
   /** The part of `denied` that no pool gets back, because a registered account rebought. */
   lost: Decimal;
+  tradeDate?: string;
+  settlementDate?: string;
+  dateSource?: string;
+  evidence?: string[];
   /** What counts for the year. */
   gain: Decimal;
   incomplete: boolean;
@@ -135,6 +156,7 @@ export interface Purchase extends Held {
 export type WarningLevel = "error" | "review" | "info";
 
 export interface Warning {
+  transactionId?: string;
   level: WarningLevel;
   code: string;
   text: string;
@@ -143,7 +165,36 @@ export interface Warning {
   date?: string;
 }
 
+/** Immutable calculation trace; decimal values are never rounded for storage/export. */
+export interface AuditEntry {
+  tradeDate?: string;
+  settlementDate?: string;
+  dateSource?: string;
+  evidence?: string[];
+  sequence: number;
+  transactionId: string;
+  date: string;
+  owner: string;
+  key: string;
+  symbol: string;
+  accountId: string;
+  action: string;
+  unitsBefore: Decimal;
+  unitsChange: Decimal;
+  unitsAfter: Decimal;
+  acbBefore: Decimal;
+  acbChange: Decimal;
+  acbAfter: Decimal;
+  averageAfter: Decimal | null;
+  pendingBefore: Decimal;
+  pendingAfter: Decimal;
+  feeNative: string | null;
+  currency: string;
+  incomplete: boolean;
+}
+
 export interface EngineResult {
+  history: AuditEntry[];
   dispositions: Disposition[];
   positions: Position[];
   held: Held[];

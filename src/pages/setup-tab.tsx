@@ -52,7 +52,7 @@ export function SetupTab({ accounts, assets, config, onSave }: {
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Who owns each account?</h2>
         <p className="text-muted-foreground text-sm">Cost base is averaged per person. Use the same name for every account a person owns.
-          Wealthfolio hides the transactions of archived accounts from add-ons. If you archived one that held shares, unarchive it so they count.</p>
+          Archived accounts are listed, but Wealthfolio 3.14.1 omits their transactions from the activity API. Keep accounts with relevant history unarchived; otherwise the missing-history check blocks complete tax results. Leave out an archived account only after verifying it has no relevant history.</p>
         <Card>
           <CardContent className="divide-y p-0">
             {accounts.map((a) => {
